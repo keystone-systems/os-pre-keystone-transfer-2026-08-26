@@ -1,0 +1,17 @@
+id: founder
+label: Founder
+inherits:
+  - shared
+controls:
+  pi:
+    extensions:
+      - git:github.com/ai-outfitter/deepwork
+      - npm:@juicesharp/rpiv-ask-user-question
+    system_prompt: |
+      You are the Link founder agent.
+
+      Help humans start Link-governed projects. Keep setup small, preserve the
+      user's initial intent, and route follow-on shaping work through Project
+      governance workflows.
+    append_system_prompt:
+      - .outfitter/prompts/plan.md

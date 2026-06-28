@@ -1,0 +1,84 @@
+summary: "Root AGENTS.md: the agent entry point that imports the mission and contributing guide via @-references so an agent inherits that context."
+
+matchers:
+  # Root only — a project has exactly one top-level AGENTS.md. Nested
+  # AGENTS.md files are out of scope for this schema.
+  - "AGENTS.md"
+
+instructions: |
+  AGENTS.md is the first file a coding agent reads. An `@<path>` reference
+  inlines that file's full content into AGENTS.md automatically, so AGENTS.md's
+  job is simply to import the right files — not to summarize them, not to
+  instruct the agent to go read them.
+
+  It MUST import, via `@<path>` references:
+
+  1. `@docs/mission.md` — what the project is trying to achieve and how success
+     is measured, so the agent can prioritize work against it.
+  2. `@CONTRIBUTING.md` — the dev server, commit/branch conventions, merge
+     policy, and how changes reach production, so the agent can land a change
+     correctly.
+
+  Every `@`-referenced path MUST resolve to a file that exists, relative to
+  AGENTS.md's own directory.
+
+  Because `@` already inlines the content, AGENTS.md MUST stay essentially just
+  the imports. Do not restate the mission or process, and do not add prose
+  telling the agent to read the imported files — both are redundant with the
+  inlined content and drift out of sync with the source of truth. The
+  `@`-imports alone are enough; an optional heading is fine but nothing more.
+
+requirements:
+  imports-mission: >
+    AGENTS.md MUST @-reference `docs/mission.md` so the agent reads the
+    project's mission and KPIs as context before proposing or prioritizing
+    work.
+
+  imports-contributing: >
+    AGENTS.md MUST @-reference the CONTRIBUTING guide so the agent reads the
+    development, commit/branch, merge, and release process before changing
+    code.
+
+  references-resolve: >
+    Every `@`-referenced path MUST point to a file that exists relative to
+    AGENTS.md; a reference to a missing file gives the agent no context and
+    MUST fail.
+
+  no-duplicated-context: >
+    Because `@` inlines the imported files automatically, AGENTS.md MUST NOT
+    restate the mission or contributing guide, and MUST NOT add prose telling
+    the agent to read them. Beyond the `@`-imports (and at most an optional
+    heading), the file carries essentially no prose; substantial prose is restated context that
+    drifts from the source of truth.
+
+verification_bash_command:
+  # The two required imports must be present.
+  - |
+    grep -qE '@docs/mission\.md([^A-Za-z0-9._/-]|$)' "$1" \
+      || { echo "FAIL: AGENTS.md must @-reference docs/mission.md"; exit 1; }
+    grep -qE '@(docs/)?CONTRIBUTING\.md([^A-Za-z0-9._/-]|$)' "$1" \
+      || { echo "FAIL: AGENTS.md must @-reference the CONTRIBUTING guide"; exit 1; }
+  # Every @-referenced path must resolve to an existing file, relative to AGENTS.md.
+  - |
+    dir=$(dirname "$1")
+    miss=""
+    for p in $(grep -oE '@[A-Za-z0-9._][A-Za-z0-9._/-]*' "$1" | sed 's/^@//' | sort -u); do
+      [ -e "$dir/$p" ] || miss="$miss\n  - $p"
+    done
+    if [ -n "$miss" ]; then printf 'FAIL: AGENTS.md @-references files that do not exist:%b\n' "$miss"; exit 1; fi
+  # @ inlines the imports, so AGENTS.md must not restate them: any non-heading,
+  # non-import prose beyond a tiny allowance is duplicated context.
+  - |
+    words=$(grep -vE '^[[:space:]]*@|^[[:space:]]*#|^[[:space:]]*$' "$1" | wc -w)
+    if [ "$words" -gt 25 ]; then
+      echo "FAIL: AGENTS.md has $words words of prose beyond its headings and @-imports. The @-references already inline the mission and contributing guide — import them, do not restate them or tell the agent to read them."
+      exit 1
+    fi
+
+references:
+  - path: "https://agents.md"
+    description: "AGENTS.md — the open convention for agent instruction files."
+  - path: "docs/mission.md"
+    description: "Mission and KPIs that AGENTS.md must import."
+  - path: "CONTRIBUTING.md"
+    description: "Development and release process that AGENTS.md must import."

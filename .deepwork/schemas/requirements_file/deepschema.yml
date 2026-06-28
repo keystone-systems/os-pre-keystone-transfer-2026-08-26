@@ -1,0 +1,150 @@
+summary: "Requirements: observable value to a named user that advances a mission KPI, stated precisely enough to verify."
+
+matchers:
+  - "docs/requirements/*REQ-*.md"
+
+instructions: |
+  A requirement is a promise of observable value to a specific user or customer
+  that moves the project's mission forward. Write it in that order: who benefits,
+  the outcome they experience, and the mission KPI it advances — before any
+  mention of how it is built. Mechanics, interfaces, data models, and
+  implementation belong in specs under `docs/specs/`, linked back by requirement
+  ID. A requirement that reads like a task or a design note has lost the plot.
+
+  Mission first. Every requirement advances a success criterion or KPI defined in
+  `docs/mission.md`. If a requirement genuinely serves no current mission KPI
+  (a legal, security, or platform obligation, say), mark it `Advances: none —
+  <reason>` rather than inventing a link or hiding the gap. A pile of `none`
+  requirements is a signal the mission is missing something, not that the rule is
+  in the way.
+
+  Customer first. The beneficiary is a person — a user, operator, or customer
+  segment — never "the system" or "the codebase." State their job-to-be-done in
+  their own terms, then the observable outcome that satisfies it.
+
+  Each requirement file covers one area:
+
+      # REQ-NNN: Area title
+      ## Overview        — who this area serves and why it matters to the mission
+      ## Requirements    — the requirement sections
+
+  Each requirement section uses this shape:
+
+      ### REQ-NNN.M: Outcome-titled requirement
+      - **User:** the customer or persona who benefits
+      - **Job:** the need in the user's own words
+      - **Advances:** KPI-N — the mission KPI this moves (or `none — reason`)
+      - **Requirement:** <subject> MUST/SHOULD <observable user-facing outcome>.
+      - **Verified by:** test | schema | review | spec | manual
+
+  Requirement IDs use a stable `REQ-NNN.M` form (NNN = three-digit file number,
+  M = position within the file), optionally project-prefixed (e.g.
+  `LINK-REQ-001.1`); a prefix, when used, MUST match the file's own prefix. IDs
+  are durable anchors for the value -> work -> impact chain, so they are never
+  reused or renumbered. Requirement keywords follow BCP 14 (RFC 2119 + RFC 8174)
+  and carry normative meaning only in all capitals.
+
+  Scope of this schema. It validates the content of requirement files that are
+  already well-formed and correctly placed. The flat `docs/requirements/`
+  directory, the filename format, and the existence of every cited KPI in
+  `docs/mission.md` are enforced by the `requirements_directory_flat_layout` and
+  mission-traceability rules in `.deepreview`, not here.
+
+requirements:
+  advances-a-real-kpi: >
+    Each requirement's `Advances:` line MUST cite a mission KPI or success
+    criterion (from `docs/mission.md`) that satisfying the requirement plausibly
+    moves. `Advances: none` MUST carry a genuine reason such as a legal,
+    security, or platform obligation, and MUST NOT be used to dodge the mission
+    question for work that does serve a user goal.
+
+  serves-a-named-user: >
+    Each requirement MUST name the user, operator, or customer segment who
+    benefits and the job they are trying to get done. "The system", "the team",
+    or "the codebase" is not a user; a requirement whose only beneficiary is
+    internal machinery MUST be reframed around the person that machinery serves.
+
+  observable-user-outcome: >
+    Each requirement MUST state an outcome the named user can observe or
+    experience, expressed as the value delivered, not the internal mechanism
+    that delivers it.
+
+  solution-free: >
+    Requirements MUST state what the user needs, not how it is implemented.
+    Data models, APIs, algorithms, schemas, and UI specifics belong in specs
+    under `docs/specs/`, referenced back by requirement ID.
+
+  impact-observable: >
+    Each requirement SHOULD make clear how movement in its cited KPI will be
+    observed, so the value it claims to deliver can be measured rather than
+    assumed.
+
+  precise-and-verifiable: >
+    Each requirement MUST be specific enough to verify by an automated test, a
+    DeepSchema, a DeepReview rule, a spec section, or a documented manual path,
+    and its `Verified by` line SHOULD name the mechanism that fits: deterministic
+    behavior in tests, file-level contracts in DeepSchemas, cross-file judgment
+    in DeepReview, precise behavior or interface detail in specs.
+
+  no-fragile-keyword-tests: >
+    A requirement's verification MUST NOT rely on fragile keyword searches as
+    proof of judgment-based behavior.
+
+  stable-traceable-ids: >
+    Requirement IDs MUST be stable: once an ID is referenced by a spec, test,
+    review, DeepSchema, implementation note, or impact record, it MUST NOT be
+    reused for unrelated behavior, renumbered, or repurposed. A retired
+    requirement keeps its number with a `REQUIREMENT REMOVED` placeholder. The
+    file's `REQ-NNN` number MUST match its top-level heading and every
+    `### REQ-NNN.M` section ID.
+
+verification_bash_command:
+  # Document skeleton: a `# REQ-NNN: Title` heading, then `## Overview`, then
+  # `## Requirements`, then the requirement sections — in that order.
+  - |
+    awk '
+      /^# ([A-Z][A-Z0-9]*-)?REQ-[0-9]{3}: /{ h=NR }
+      /^## Overview$/{ o=NR }
+      /^## Requirements$/{ r=NR }
+      /^### ([A-Z][A-Z0-9]*-)?REQ-[0-9]{3}\.[0-9]+: /{ if(!fr) fr=NR }
+      END{
+        if(!h){ print "FAIL: missing # REQ-NNN: Title top-level heading"; exit 1 }
+        if(!o){ print "FAIL: missing ## Overview section"; exit 1 }
+        if(!r){ print "FAIL: missing ## Requirements section"; exit 1 }
+        if(r<o){ print "FAIL: ## Requirements must come after ## Overview"; exit 1 }
+        if(fr && fr<r){ print "FAIL: requirement sections must come after ## Requirements"; exit 1 }
+      }
+    ' "$1"
+  # Every requirement section is mission/customer-complete: it names a User,
+  # declares the KPI it Advances, and states a normative (RFC 2119) requirement.
+  # REQUIREMENT REMOVED placeholders are exempt.
+  - |
+    awk '
+      function flush(  miss){
+        if(open && !removed){
+          miss=""
+          if(!usr) miss=miss " **User:**"
+          if(!adv) miss=miss " **Advances:** (KPI-N or none)"
+          if(!kw)  miss=miss " an RFC 2119 keyword"
+          if(miss!=""){ printf "FAIL: %s is missing:%s\n", sec, miss; exit 1 }
+        }
+      }
+      /^### ([A-Z][A-Z0-9]*-)?REQ-[0-9]{3}\.[0-9]+: /{ flush(); sec=$0; open=1; seen=1; usr=0; adv=0; kw=0; removed=0; next }
+      open && /\*\*User:\*\*[[:space:]]*[^[:space:]]/ { usr=1 }
+      open && /\*\*Advances:\*\*[[:space:]]*(KPI-[0-9]+|none)/ { adv=1 }
+      open && /MUST|SHALL|SHOULD|RECOMMENDED|MAY|OPTIONAL|REQUIRED/ { kw=1 }
+      open && /REQUIREMENT REMOVED/ { removed=1 }
+      END{ flush(); if(!seen){ print "FAIL: no ### REQ-NNN.M: requirement sections found"; exit 1 } }
+    ' "$1"
+
+examples:
+  - path: "../../../docs/requirements/REQ-001-mission-capture.md"
+    description: "Mission/customer-first requirement file: each item names a user, their job, and the KPI it advances before stating the obligation."
+
+references:
+  - path: "../../../docs/mission.md"
+    description: "Mission success criteria and KPIs that every requirement must advance."
+  - path: "https://www.rfc-editor.org/rfc/rfc2119"
+    description: "RFC 2119 — Key words for use in RFCs to Indicate Requirement Levels."
+  - path: "https://www.rfc-editor.org/rfc/rfc8174"
+    description: "RFC 8174 — Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words."

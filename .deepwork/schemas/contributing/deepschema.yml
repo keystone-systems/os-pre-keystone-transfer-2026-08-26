@@ -1,0 +1,113 @@
+summary: "CONTRIBUTING guide: how to run the dev server, get code onto the default branch, release it, and verify it in a deployed environment."
+
+matchers:
+  - "CONTRIBUTING.md"
+  - "docs/CONTRIBUTING.md"
+  - ".github/CONTRIBUTING.md"
+
+instructions: |
+  CONTRIBUTING.md is the contributor's map from a local checkout to verified
+  production. It MUST cover five things, each concrete enough to act on without
+  asking a maintainer:
+
+  1. Development server — the exact command(s) to start the app locally.
+  2. Commit message and branch naming conventions.
+  3. Getting code onto the default branch — the project's merge policy.
+  4. Releasing to production — how a change on the default branch reaches prod.
+  5. Verifying in a deployed environment — how to test a change in staging,
+     a preview environment, or production.
+
+  Conventions — defaults a project follows unless it documents otherwise:
+
+  - **Commits** use Conventional Commits: `type(scope): subject`, where `type` is
+    one of feat, fix, refactor, chore, docs, test, ci, perf, or build. The subject
+    is imperative, lower-case, and free of a trailing period; each commit is one
+    logical change.
+  - **Branches** use `<type>/<short-description>` folders, where `<type>` is the
+    same Conventional Commit type set (e.g. `feat/preview-envs`, `fix/race`).
+
+  Merge policy — two models are valid, and a project MAY allow one or both:
+
+  - **Pull request**: open a PR, get review, merge (typically squash) once CI is
+    green.
+  - **Direct to default branch**: push straight to `main`, or squash-merge a
+    local worktree and push to `main`, with no PR or review — permitted only when
+    CI is green.
+
+  The guide MUST state which model(s) this project allows and MUST NOT leave it
+  implied. Whatever the model, the non-negotiable invariant is that CI is green
+  before code lands on the default branch. State how that invariant is enforced
+  through branch protection (required status checks always; required pull-request
+  reviews only when the PR model is mandatory), so the written policy and the
+  repository settings cannot drift apart.
+
+requirements:
+  dev-server-command-concrete: >
+    The development-server section MUST give the concrete command(s) a
+    contributor runs to start the app locally, not a prose description of what
+    starting it accomplishes.
+
+  commit-message-convention: >
+    The guide MUST define the commit message convention. Unless the project
+    documents a different scheme, this is Conventional Commits — `type(scope):
+    subject` with the type drawn from feat, fix, refactor, chore, docs, test, ci,
+    perf, build — and MUST give the subject-line guidance (imperative mood,
+    lower-case, no trailing period, one logical change per commit).
+
+  branch-naming-convention: >
+    The guide MUST define the branch naming convention. Unless the project
+    documents a different scheme, branches use `<type>/<short-description>`
+    folders whose `<type>` matches the Conventional Commit type set.
+
+  merge-policy-explicit: >
+    The guide MUST state which merge model(s) the project allows — pull request
+    with review and green CI, and/or direct push (including local squash-merge of
+    a worktree) to the default branch without a PR — and MUST NOT leave the choice
+    ambiguous.
+
+  ci-green-invariant: >
+    Regardless of merge model, the guide MUST state that CI MUST be green before
+    a change reaches the default branch, and MUST describe this as enforced rather
+    than honor-system.
+
+  branch-protection-matches-policy: >
+    The documented branch-protection settings MUST be consistent with the stated
+    merge model: if direct pushes are allowed, protection requires passing status
+    checks but not pull requests; if the PR model is mandatory, protection
+    requires review and passing status checks. The guide MUST NOT describe
+    protection that contradicts the policy it states.
+
+  release-trigger-actionable: >
+    The release section MUST identify the trigger that ships a default-branch
+    change to production (for example a version tag, a manual workflow dispatch,
+    or auto-deploy on merge) specifically enough to perform.
+
+  verify-in-deployed-env: >
+    The guide MUST describe how to verify a change in a deployed environment —
+    a staging or preview environment, or production — including how that
+    environment is reached (URL pattern, how preview environments are created,
+    or the smoke check to run).
+
+verification_bash_command:
+  # All four required topics must be present as headings (matched loosely by keyword).
+  - |
+    miss=""
+    grep -qiE '^#{1,6} .*(development server|dev server|run(ning)? .*(locally|the app)|local development|start.* server)' "$1" || miss="$miss\n  - starting the development server"
+    grep -qiE '^#{1,6} .*(commit|branch)' "$1" || miss="$miss\n  - commit message and branch naming conventions"
+    grep -qiE '^#{1,6} .*(merg|pull request|default branch|contribut)' "$1" || miss="$miss\n  - getting code onto the default branch"
+    grep -qiE '^#{1,6} .*(releas|deploy|ship.*production|to production)' "$1" || miss="$miss\n  - releasing to production"
+    grep -qiE '^#{1,6} .*(stag|preview|testing in|verify.*(prod|deploy))' "$1" || miss="$miss\n  - verifying in staging/preview/production"
+    if [ -n "$miss" ]; then printf 'FAIL: CONTRIBUTING.md is missing a section on:%b\n' "$miss"; exit 1; fi
+  # The merge policy and its branch-protection enforcement must be spelled out.
+  - |
+    grep -qiE 'branch protection' "$1" || { echo "FAIL: must describe how the merge policy is enforced via branch protection"; exit 1; }
+    grep -qiE 'pull request|directly to|direct push|push.* to (main|the default)|squash' "$1" || { echo "FAIL: must state the merge model (pull request and/or direct push to the default branch)"; exit 1; }
+    grep -qiE '\bCI\b|status check|continuous integration' "$1" || { echo "FAIL: must state that CI must be green before code reaches the default branch"; exit 1; }
+  # Commit and branch conventions must be spelled out (Conventional Commits + <type>/ branches by default).
+  - |
+    grep -qiE 'conventional commit|type\(scope\)|<type>:|<type>\(' "$1" || { echo "FAIL: must define the commit message convention (default: Conventional Commits, type(scope): subject)"; exit 1; }
+    grep -qiE '<type>/|(feat|fix|refactor|chore|docs|test|ci|perf|build)/' "$1" || { echo "FAIL: must define the branch naming convention (default: <type>/short-description)"; exit 1; }
+
+references:
+  - path: "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches"
+    description: "GitHub branch protection — required status checks and required reviews."

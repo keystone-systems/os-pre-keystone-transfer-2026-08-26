@@ -1,0 +1,59 @@
+# Link project setup template: the founder project-setup skill copies this file
+# to the generated repository root as `.deepreview`. Keep paths below relative
+# to the generated project root, not to `code/project-repo-template/`.
+requirements_directory_flat_layout:
+  description: "Fail the review if docs/requirements/ contains any subdirectory or misnamed file."
+  match:
+    include:
+      - "docs/requirements/**"
+  review:
+    strategy: all_changed_files
+    precomputed_info_for_reviewer_bash_command: |
+      find docs/requirements -mindepth 1 -type d 2>/dev/null | sed 's/^/SUBDIR: /'
+      find docs/requirements -mindepth 2 -type f 2>/dev/null | sed 's/^/NESTED-FILE: /'
+      for f in docs/requirements/*.md; do
+        [ -e "$f" ] || continue
+        b=$(basename "$f")
+        case "$b" in README.md|index.md) continue;; esac
+        printf '%s\n' "$b" | grep -Eq '^([A-Z][A-Z0-9]*-)?REQ-[0-9]{3}-[a-z0-9]+(-[a-z0-9]+)*\.md$' \
+          || echo "BAD-NAME: $f"
+      done
+      true
+    instructions: |
+      Requirement files MUST live directly in `docs/requirements/` as a single
+      flat directory of `[<PREFIX>-]REQ-NNN-<topic>.md` files. The precomputed
+      scan output lists every `SUBDIR:`, `NESTED-FILE:`, or `BAD-NAME:` violation.
+
+      Output Format:
+      - PASS: The precomputed scan output is empty.
+      - FAIL: Report each listed violation and the corrective action.
+
+governance_baseline_tree:
+  description: "Connected repos keep the Project governance baseline present at review time."
+  match:
+    include:
+      - ".deepreview"
+      - ".deepwork/schemas/**"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "README.md"
+      - "docs/**"
+  review:
+    strategy: all_changed_files
+    precomputed_info_for_reviewer_bash_command: |
+      required='README.md AGENTS.md CONTRIBUTING.md docs/mission.md docs/architecture.md .deepreview .deepwork/schemas/mission/deepschema.yml .deepwork/schemas/requirements_file/deepschema.yml .deepwork/schemas/contributing/deepschema.yml .deepwork/schemas/agents_md/deepschema.yml .deepwork/schemas/readme/deepschema.yml .deepwork/schemas/architecture/deepschema.yml .deepwork/schemas/skill/deepschema.yml'
+      for p in $required; do
+        [ -e "$p" ] || echo "MISSING: $p"
+      done
+      ls docs/requirements/*REQ-*.md >/dev/null 2>&1 || echo "MISSING-GLOB: docs/requirements/*REQ-*.md"
+      true
+    instructions: |
+      A connected Link repo MUST keep the governance baseline present: mission,
+      requirements, contributing guide, agent context, DeepSchemas, and DeepReview.
+      Outfitter profiles and prompt resources are setup/profile distribution
+      artifacts, not governance baseline artifacts for this review.
+
+      Output Format:
+      - PASS: The precomputed scan output is empty.
+      - FAIL: Report every `MISSING` or `MISSING-GLOB` line and require the
+        governance artifact to be restored from the Link project template.

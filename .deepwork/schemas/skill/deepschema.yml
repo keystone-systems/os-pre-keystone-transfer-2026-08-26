@@ -1,0 +1,135 @@
+summary: "Agent Skills SKILL.md files with required Agent Skills frontmatter."
+
+matchers:
+  - ".outfitter/profiles/*/skills/*/SKILL.md"
+  - "code/link-pi-extension/skills/*/SKILL.md"
+
+instructions: |
+  Skill documents are loaded through Pi's Agent Skills support. Pi scans skill
+  locations at startup and extracts each skill's `name` and `description` from
+  YAML frontmatter. The description is what appears in the available-skills list
+  and determines whether the agent knows to load the full skill.
+
+  Each `SKILL.md` must start with Agent Skills frontmatter:
+
+      ---
+      name: project-milestone
+      description: Create or execute governed project milestones. Use when ...
+      ---
+
+      # Project milestone
+
+  Pi follows the Agent Skills standard while remaining lenient about most
+  violations. The important exception is missing `description`: skills without a
+  frontmatter description are not loaded. Skill names should be lowercase
+  letters, numbers, and hyphens; Pi permits the name to differ from the parent
+  directory, but Link skills should keep them aligned unless there is a documented
+  compatibility reason.
+
+requirements:
+  discoverable-description: >
+    The frontmatter `description` MUST explain what the skill does and when to
+    use it in concrete terms. It MUST NOT be a vague restatement such as "helps
+    with projects" or only the skill name.
+
+  directory-name-alignment: >
+    The frontmatter `name` SHOULD match the parent skill directory name so Link's
+    checked-in profile resources are predictable across Pi and other Agent
+    Skills-compatible harnesses. A mismatch SHOULD include an explicit
+    compatibility rationale in the skill body.
+
+  progressive-disclosure: >
+    The skill body SHOULD keep startup-loaded metadata concise and place detailed
+    workflows, setup instructions, helper scripts, and references in body
+    sections or relative files that are loaded only when the skill is selected.
+
+  relative-references: >
+    References to bundled scripts, assets, or documentation MUST use paths
+    relative to the skill directory so the skill remains portable when copied
+    into project, profile, or package skill locations.
+
+  role-scope-clear: >
+    Profile-specific skills SHOULD describe the capability they add without
+    duplicating the role definition already provided by the containing profile.
+
+verification_bash_command:
+  - |
+    python - "$1" <<'PY'
+    import re
+    import sys
+    from pathlib import Path
+
+    path = Path(sys.argv[1])
+    text = path.read_text()
+    lines = text.splitlines()
+
+    if not lines or lines[0].strip() != "---":
+        print("FAIL: SKILL.md must start with YAML frontmatter")
+        sys.exit(1)
+
+    try:
+        end = lines[1:].index("---") + 1
+    except ValueError:
+        print("FAIL: frontmatter must be closed by ---")
+        sys.exit(1)
+
+    frontmatter = lines[1:end]
+    body = lines[end + 1:]
+
+    fields = {}
+    for line in frontmatter:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if ":" not in line:
+            print(f"FAIL: unsupported frontmatter line: {line}")
+            sys.exit(1)
+        key, value = line.split(":", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        fields[key] = value
+
+    name = fields.get("name", "")
+    description = fields.get("description", "")
+
+    if not name:
+        print("FAIL: missing required frontmatter field: name")
+        sys.exit(1)
+    if len(name) > 64:
+        print("FAIL: frontmatter name exceeds 64 characters")
+        sys.exit(1)
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+        print("FAIL: frontmatter name must use lowercase letters, numbers, and single hyphens only")
+        sys.exit(1)
+
+    if not description:
+        print("FAIL: missing required frontmatter field: description")
+        sys.exit(1)
+    if len(description) > 1024:
+        print("FAIL: frontmatter description exceeds 1024 characters")
+        sys.exit(1)
+    if len(description.split()) < 8:
+        print("FAIL: frontmatter description must explain what the skill does and when to use it")
+        sys.exit(1)
+
+    in_fence = False
+    top_headings = []
+    for line in body:
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence and line.startswith("# "):
+            top_headings.append(line)
+    if len(top_headings) != 1:
+        print(f"FAIL: expected exactly one top-level # heading outside fenced code blocks, found {len(top_headings)}")
+        sys.exit(1)
+    PY
+
+examples:
+  - path: "../../../.outfitter/profiles/project-lead/skills/project-milestone/SKILL.md"
+    description: "Profile skill with Agent Skills frontmatter and a concise usage description."
+
+references:
+  - path: "https://pi.dev/docs/latest/skills"
+    description: "Pi Skills documentation covering locations, frontmatter, validation, and loading behavior."
+  - path: "https://agentskills.io/specification"
+    description: "Agent Skills specification for SKILL.md frontmatter and package structure."

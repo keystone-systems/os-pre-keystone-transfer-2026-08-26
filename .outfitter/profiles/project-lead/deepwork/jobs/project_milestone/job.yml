@@ -1,0 +1,379 @@
+name: project_milestone
+summary: "Create and execute governed Link milestones from the project-lead profile."
+
+step_arguments:
+  - name: target_repo
+    description: "Path to the governed repository root. Defaults to the current working directory."
+    type: string
+
+  - name: milestone_title
+    description: "Customer-facing title for the milestone."
+    type: string
+
+  - name: milestone_type
+    description: "Branch type for the milestone branch. Milestone staging branches use milestone; task branches may use feat, fix, chore, or refactor. Defaults to milestone."
+    type: string
+
+  - name: milestone_slug
+    description: "Kebab-case slug derived from the title or supplied by the user."
+    type: string
+
+  - name: provider_kind
+    description: "Detected or selected origin provider: github, forgejo, gitea, or manual."
+    type: string
+
+  - name: provider_milestone_id
+    description: "Unique milestone identifier from the origin provider. This value forms the M<n> prefix."
+    type: string
+
+  - name: milestone_url
+    description: "URL for the provider milestone or manually supplied tracker milestone."
+    type: string
+
+  - name: milestone_key
+    description: "Durable milestone key in the form M<provider_milestone_id>-<slug>."
+    type: string
+
+  - name: milestone_branch
+    description: "Milestone branch in the form milestone/<milestone_key>."
+    type: string
+
+  - name: milestone_worktree
+    description: "Milestone worktree path, normally ../worktrees/<repo>/milestone/<milestone_key>."
+    type: string
+
+  - name: requirements_scope
+    description: "Requirement IDs explicitly in scope for the milestone."
+    type: string
+
+  - name: requirements_out_of_scope
+    description: "Related requirement IDs or areas explicitly out of scope."
+    type: string
+
+  - name: milestone_brief
+    description: "Path to the milestone dossier README, docs/milestones/<milestone_key>/README.md."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS if the brief names the provider milestone URL, branch, worktree,
+        requirements in scope, requirements out of scope, customer deliverable,
+        press release, internal FAQ, ASCII mockup or not-needed reason, expected
+        KPI movement with measurement window, e2e happy path, post-release test
+        plan, feature flags and rollout, acceptance criteria, and risks/open
+        questions. FAIL if any required section is missing or vague.
+
+  - name: implementation_plan
+    description: "Path to the DeepPlan-generated implementation plan inside the milestone dossier."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS if the plan is inside docs/milestones/<milestone_key>/, reflects the
+        milestone brief, scopes work by requirement or delivery area, and includes
+        validation, rollout, and PR expectations. FAIL if it is outside the
+        milestone dossier or omits the scoped requirements, KPI, e2e, post-release
+        test, or rollout plan.
+
+  - name: validation_evidence
+    description: "Temporary evidence file under .deepwork/tmp recording commands and pass/fail outcomes. Never a target conformance report."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS if the evidence lists commands run, pass/fail outcomes, and confirms
+        no real provider milestones, branches, or issues were created without user
+        approval. FAIL if it is missing outcomes or resembles a target-repo
+        conformance report.
+
+  - name: execution_notes
+    description: "Notes from executing a milestone, including delegated tasks, PRs, validation, release handoff, and KPI measurement status."
+    type: file_path
+
+workflows:
+  create:
+    summary: "Create a provider-backed milestone branch, worktree, dossier, and DeepPlan implementation plan."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Link milestones are governed delivery units. The provider milestone ID is
+      the source of truth for the M<n> prefix used by milestone branches and
+      worktrees. Milestone staging branches use `milestone/<milestone_key>`.
+      Keep the default checkout clean; create milestone artifacts in the
+      milestone worktree. Do not generate target conformance reports. Use
+      provider CLIs when available: GitHub through `gh`, Forgejo/Gitea through
+      `tea`, and manual provider entry when automation is unavailable.
+    steps:
+      - name: inspect_repo_and_origin
+        inputs:
+          target_repo:
+            required: false
+        instructions: |
+          Resolve `target_repo`, defaulting to the current working directory.
+          Confirm it is a git repository with an `origin` remote and a clean
+          default checkout before creating branches or worktrees.
+
+          Detect the origin provider from `git remote get-url origin`:
+          - GitHub: use `gh auth status` and `gh repo view --json nameWithOwner,url`.
+          - Forgejo/Gitea: use `tea whoami` and the configured login/repo.
+          - Unknown or unauthenticated provider: ask whether to stop or continue
+            in manual milestone mode.
+
+          Load mission/KPI context from `docs/mission.md` and available
+          requirement IDs from `docs/requirements/`. Summarize valid requirement
+          IDs for the user before scoping.
+        outputs:
+          target_repo:
+            required: true
+          provider_kind:
+            required: true
+
+      - name: create_or_reconcile_tracker_milestone
+        inputs:
+          target_repo:
+            required: true
+          provider_kind:
+            required: true
+          milestone_title:
+            required: true
+          milestone_slug:
+            required: false
+        instructions: |
+          Create or find an open provider milestone matching `milestone_title`.
+          Ask before creating remote objects.
+
+          GitHub path:
+          - Determine owner/repo with `gh repo view --json nameWithOwner`.
+          - List existing milestones with `gh api repos/{owner}/{repo}/milestones`.
+          - If none matches and the user approves creation, create with
+            `gh api --method POST repos/{owner}/{repo}/milestones -f title=...`.
+          - Capture `.number` as `provider_milestone_id` and `.html_url` as
+            `milestone_url`.
+
+          Forgejo/Gitea path:
+          - Prefer `tea milestones list` and `tea milestones create` where JSON or
+            stable output exposes the milestone ID.
+          - Use `tea api` only when the milestone command cannot expose the ID.
+          - Capture the provider-visible identifier and milestone URL.
+
+          Manual path:
+          - Ask the user for `provider_milestone_id` and `milestone_url`.
+          - Require a durable provider/tracker identifier; do not invent a local
+            counter.
+
+          Derive `milestone_slug` from the title when omitted. Output
+          `milestone_key = M<provider_milestone_id>-<milestone_slug>`.
+        outputs:
+          provider_milestone_id:
+            required: true
+          milestone_url:
+            required: true
+          milestone_slug:
+            required: true
+          milestone_key:
+            required: true
+
+      - name: create_branch_and_worktree
+        inputs:
+          target_repo:
+            required: true
+          milestone_type:
+            required: false
+          milestone_key:
+            required: true
+        instructions: |
+          Use `milestone_type`, defaulting to `milestone`, and require it to be
+          `milestone` for milestone staging branches.
+
+          From the clean target repository, create:
+          - `milestone_branch = milestone/<milestone_key>`
+          - `milestone_worktree = ../worktrees/<repo>/milestone/<milestone_key>`
+
+          Create the branch from the default branch and add the worktree there.
+          Push the branch only if the user approves. Never leave milestone work
+          on the default checkout.
+        outputs:
+          milestone_branch:
+            required: true
+          milestone_worktree:
+            required: true
+
+      - name: draft_milestone_brief
+        inputs:
+          milestone_worktree:
+            required: true
+          milestone_key:
+            required: true
+          milestone_title:
+            required: true
+          milestone_url:
+            required: true
+          milestone_branch:
+            required: true
+          requirements_scope:
+            required: true
+          requirements_out_of_scope:
+            required: true
+        instructions: |
+          In the milestone worktree, create
+          `docs/milestones/<milestone_key>/README.md`.
+
+          The brief MUST include these sections:
+          - Tracker: milestone URL, provider ID, branch, worktree.
+          - Customer deliverable.
+          - Requirements in scope, with real requirement IDs.
+          - Requirements out of scope, with nearby exclusions.
+          - Press release focused on customer benefit.
+          - Internal FAQ for support, sales, operations, and engineering.
+          - ASCII mockups, or `Not needed — <reason>`.
+          - Expected KPI movement with KPI IDs, target deltas, and measurement window.
+          - E2E happy-path test with concrete tester steps.
+          - Post-release test plan with timing, validation method, and rollback signal.
+          - Feature flags and rollout plan: default state, preview cohort, rollout
+            cohort, full release, and rollback path.
+          - Acceptance criteria.
+          - Risks and open questions.
+        outputs:
+          milestone_brief:
+            required: true
+
+      - name: run_deepplan_for_milestone
+        inputs:
+          milestone_brief:
+            required: true
+          milestone_worktree:
+            required: true
+          milestone_key:
+            required: true
+        instructions: |
+          Start `deepplan/create_deep_plan` with a goal that includes the milestone
+          brief, scoped requirements, KPI expectations, e2e happy path,
+          post-release test plan, feature flags, rollout path, target branch, and
+          target worktree.
+
+          Follow DeepPlan to completion. Place the approved final plan at
+          `docs/milestones/<milestone_key>/plan.md` inside the milestone worktree.
+        outputs:
+          implementation_plan:
+            required: true
+
+      - name: readiness_review
+        inputs:
+          milestone_brief:
+            required: true
+          implementation_plan:
+            required: true
+        instructions: |
+          Verify that the milestone brief and plan include every required launch,
+          KPI, e2e, post-release, and rollout section. Run available local
+          validation for changed files. If DeepReview rules exist for milestone
+          files, preview or run them.
+
+          Write `.deepwork/tmp/link-milestone-<milestone_key>-evidence.md` with
+          commands, outcomes, and any user-approved remote side effects. Do not
+          create a conformance report.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          provider_id_prefix: "The milestone branch/worktree prefix MUST derive from the provider milestone identifier."
+          default_checkout_clean: "Milestone artifact work MUST happen in the milestone worktree, not on the default checkout."
+          no_conformance_report: "The workflow MUST NOT generate a target conformance report."
+
+  execute:
+    summary: "Coordinate implementation and release readiness for an existing governed milestone."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      The project-lead profile coordinates delivery and delegates engineering
+      work. Preserve the milestone branch as the integration target. Engineer
+      task branches must carry the M<n> milestone prefix and target the milestone
+      branch. Keep feature-flag rollout and rollback notes current.
+    steps:
+      - name: load_milestone
+        inputs:
+          target_repo:
+            required: false
+          milestone_key:
+            required: false
+        instructions: |
+          Resolve the target repo and milestone key from input, current branch,
+          or `docs/milestones/`. Load the milestone brief and implementation plan.
+          Verify the branch/worktree prefix matches the provider milestone ID and
+          that scoped requirements, KPI expectations, e2e happy path, post-release
+          tests, and rollout notes exist before implementation begins.
+        outputs:
+          target_repo:
+            required: true
+          milestone_key:
+            required: true
+          milestone_brief:
+            required: true
+          implementation_plan:
+            required: true
+
+      - name: scope_execution_tasks
+        inputs:
+          milestone_key:
+            required: true
+          milestone_brief:
+            required: true
+          implementation_plan:
+            required: true
+        instructions: |
+          Convert the plan into engineer-ready tasks by requirement, package, or
+          risk area. For each task, define requirement IDs, likely files/areas,
+          acceptance criteria, validation commands, branch name carrying the
+          `M<n>` prefix, and PR target: the milestone branch. Create provider
+          issues only after user approval and provider access confirmation.
+        outputs:
+          execution_notes:
+            required: true
+
+      - name: coordinate_implementation
+        inputs:
+          execution_notes:
+            required: true
+        instructions: |
+          Delegate tasks to engineer agents or record manual owner assignments.
+          Each delegation must include mission/requirements context, file targets,
+          acceptance criteria, validation commands, branch naming, and PR target.
+          Do not let unflagged partial work ship.
+        outputs:
+          execution_notes:
+            required: true
+
+      - name: validate_milestone
+        inputs:
+          milestone_brief:
+            required: true
+          implementation_plan:
+            required: true
+          execution_notes:
+            required: true
+        instructions: |
+          Run or coordinate the e2e happy-path test from the milestone brief and
+          all static/project validation required by the plan. Confirm post-release
+          test instructions remain accurate. Confirm feature flags have clear
+          states: off-by-default, preview cohort, rollout cohort, full release,
+          and rollback.
+        outputs:
+          validation_evidence:
+            required: true
+          execution_notes:
+            required: true
+
+      - name: release_handoff
+        inputs:
+          validation_evidence:
+            required: true
+          execution_notes:
+            required: true
+        instructions: |
+          Prepare PR/review notes for the milestone branch. Document what to test
+          after release, when KPI impact will be measured, and the rollback signal.
+          If the milestone is released, update the milestone notes with actual KPI
+          delta or an explicit pending-measurement note until the measurement
+          window closes.
+        outputs:
+          execution_notes:
+            required: true
+        process_requirements:
+          delegated_execution: "The execute workflow MUST coordinate and delegate engineering execution rather than turning the project-lead profile into a hands-on engineer."
+          release_ready: "Release handoff MUST include e2e evidence, post-release testing, KPI measurement, feature-flag rollout, and rollback signal."

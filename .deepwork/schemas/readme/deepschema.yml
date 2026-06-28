@@ -1,0 +1,77 @@
+summary: "README: a lean index that says what the project is and maps to its canonical docs, rather than restating them."
+
+matchers:
+  - "README.md"
+
+instructions: |
+  README.md is the human entry point to the repository. Its job is to orient a
+  newcomer and point them at the canonical docs — not to be a manual. Anything
+  it restates from another doc becomes a second copy that drifts out of sync, so
+  keep it lean.
+
+  A good README has four parts and little else:
+
+  1. A one-line statement of what the project is.
+  2. A short "what / why" — a sentence or two on the problem it solves. This is
+     the one place a little prose earns its keep, because the links mean nothing
+     to a stranger without the hook.
+  3. A map: a section that links to the project's canonical docs (mission,
+     requirements, architecture, contributing, and so on), each with a one-line
+     note on what the reader will find there — not a summary of its contents.
+  4. A quick start that points to the setup/contributing doc rather than copying
+     setup steps that will drift.
+
+  The map is the payload: a newcomer's real question is "where is X," and the map
+  answers it in one scan. Every link in the README MUST resolve.
+
+requirements:
+  states-what-it-is: >
+    The README MUST open with a concise statement of what the project is, so a
+    first-time reader understands the project before reaching the links.
+
+  maps-to-canonical-docs: >
+    The README MUST include a map section that links to the project's canonical
+    docs, so a reader can navigate to every major document from one place rather
+    than discovering them by chance.
+
+  index-not-manual: >
+    The README MUST stay a lean index that orients and links; it MUST NOT restate
+    the content of the docs it links, which would create a second source of truth
+    that drifts. Prose beyond a one-line definition and a short what/why is a
+    signal the README is turning into a manual.
+
+  quick-start-points-not-duplicates: >
+    If the README gives a quick start, it SHOULD point to the contributing or
+    setup doc for detail rather than duplicating setup steps, since those drift
+    fastest.
+
+  links-resolve: >
+    Every relative link in the README MUST resolve to a file or directory that
+    exists, so the map never sends a reader to a missing doc.
+
+verification_bash_command:
+  # Must start with a title, be an index (>= 3 resolving relative links), and
+  # every relative link must resolve.
+  - |
+    grep -qE '^# ' "$1" || { echo "FAIL: README must start with a '# ' title"; exit 1; }
+    dir=$(dirname "$1")
+    n=0; miss=""
+    for l in $(grep -oE '\]\([^)]+\)' "$1" | sed -E 's/^\]\(//; s/\)$//'); do
+      case "$l" in http*|'#'*|mailto:*) continue;; esac
+      p=${l%%#*}; [ -z "$p" ] && continue
+      n=$((n+1))
+      [ -e "$dir/$p" ] || miss="$miss\n  - $p"
+    done
+    if [ -n "$miss" ]; then printf 'FAIL: README links to paths that do not exist:%b\n' "$miss"; exit 1; fi
+    if [ "$n" -lt 3 ]; then echo "FAIL: README must be an index — link to at least 3 of the project's docs (found $n)"; exit 1; fi
+  # Lean: an index, not a manual. Cap total length so it cannot grow into a second copy of the docs.
+  - |
+    words=$(wc -w < "$1")
+    if [ "$words" -gt 400 ]; then
+      echo "FAIL: README is $words words. Keep it a lean index (<= 400 words) that links to the canonical docs instead of restating them."
+      exit 1
+    fi
+
+references:
+  - path: "https://www.makeareadme.com/"
+    description: "Make a README — conventions for a clear, minimal README."

@@ -1,0 +1,72 @@
+summary: "Architecture: how the system is built — its major layers or components, what it builds on, and what is real today versus planned."
+
+matchers:
+  - "docs/architecture.md"
+
+instructions: |
+  The architecture doc explains how the system is built, at the level a new
+  contributor needs before changing it: the major pieces, how they fit, and what
+  they stand on. It is not an API reference and not a roadmap — it is the map of
+  the system's structure.
+
+  Cover:
+
+  1. An overview that names the system's major layers or components and how they
+     relate.
+  2. Each layer or component: what it is responsible for, in a few sentences.
+  3. The foundations it builds on — the platform primitives, frameworks, or
+     external services the system depends on.
+  4. What exists today versus what is planned, so the doc describes reality and a
+     reader can tell shipped structure from intended structure.
+
+  Tie the structure back to how the project achieves its mission where it helps,
+  so the architecture reads as choices in service of the goal rather than a parts
+  list. Keep prose explaining structure; push interface and data-model detail to
+  specs. Every relative link MUST resolve.
+
+requirements:
+  explains-structure: >
+    The doc MUST explain how the system is built by naming its major layers or
+    components and the role each plays, not merely assert that the system has an
+    architecture.
+
+  names-foundations: >
+    The doc MUST identify the foundations the system builds on — the platform
+    primitives, frameworks, or external services it depends on — so a reader
+    knows what the system stands on.
+
+  current-vs-planned: >
+    The doc SHOULD distinguish what exists today from what is planned, so it
+    describes the real system rather than only an intended one.
+
+  ties-to-mission: >
+    The doc SHOULD connect its structural choices to how the project achieves its
+    mission, so the architecture reads as serving the goal rather than as an
+    inventory.
+
+  links-resolve: >
+    Every relative link in the doc MUST resolve to a file or directory that
+    exists.
+
+verification_bash_command:
+  # Must start with a title and break the system into at least two sections
+  # (layers/components), and every relative link must resolve.
+  - |
+    grep -qE '^# ' "$1" || { echo "FAIL: architecture doc must start with a '# ' title"; exit 1; }
+    secs=$(grep -cE '^## ' "$1")
+    if [ "$secs" -lt 2 ]; then
+      echo "FAIL: architecture doc must break the system into at least 2 sections (layers/components); found $secs '## ' sections"
+      exit 1
+    fi
+    dir=$(dirname "$1")
+    miss=""
+    for l in $(grep -oE '\]\([^)]+\)' "$1" | sed -E 's/^\]\(//; s/\)$//'); do
+      case "$l" in http*|'#'*|mailto:*) continue;; esac
+      p=${l%%#*}; [ -z "$p" ] && continue
+      [ -e "$dir/$p" ] || miss="$miss\n  - $p"
+    done
+    if [ -n "$miss" ]; then printf 'FAIL: architecture doc links to paths that do not exist:%b\n' "$miss"; exit 1; fi
+
+references:
+  - path: "https://www.arc42.org/overview"
+    description: "arc42 — a template for communicating software architecture."

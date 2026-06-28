@@ -1,0 +1,81 @@
+summary: "Project mission doc: defines mission success and the KPIs that measure it."
+
+matchers:
+  - "docs/mission.md"
+
+instructions: |
+  The mission doc is the project's success contract. It MUST state what the
+  mission is, what "success" concretely means, and the KPIs that measure whether
+  success is being achieved. Prose belongs in Purpose; "Mission success" turns
+  the purpose into falsifiable outcome statements; "KPIs" makes each outcome
+  measurable with a baseline, a target, a data source, and an owner.
+
+  A KPI is not a KPI without a measurement source and a target you could read off
+  a dashboard. Vague aspirations ("grow the user base") belong in Purpose, not KPIs.
+  Source names must distinguish existing systems from planned instrumentation, and
+  unknown baselines must include how and when the baseline will become known.
+  If the author cannot tell whether a KPI population or source is observable, they
+  should stop and ask the user rather than inventing a proxy or pretending the
+  measurement exists. The file should record unresolved measurement questions or
+  instrumentation prerequisites when they remain open.
+
+  Typos or unclear prose are review findings when they obscure the measurement
+  contract, source of truth, ownership, or decision that a KPI supports.
+
+  Use BCP 14 key words (RFC 2119 / RFC 8174) when stating normative success
+  criteria. Normative meaning applies only when the key words appear in all caps.
+
+requirements:
+  success-is-falsifiable: >
+    Each statement under `## Mission success` MUST describe an outcome that can be
+    judged true or false from data, not an activity or aspiration.
+  kpis-are-measurable: >
+    Every KPI MUST have a numeric or dated target and a named measurement Source
+    that a reader could actually query; KPIs MUST NOT rely on un-instrumented
+    "we'll know it when we see it" judgement.
+  success-traces-to-kpi: >
+    Each `## Mission success` statement SHOULD reference at least one KPI id
+    (e.g. `KPI-2`) so every success claim is backed by a metric, and every KPI
+    maps to a success statement (no orphan metrics).
+  baseline-honesty: >
+    KPI baselines MUST reflect the current measured value, including a date or
+    measurement window, or be marked `unknown` with a concrete plan, owner, and
+    date or trigger to establish the baseline; `unknown` alone is insufficient.
+  source-status-honesty: >
+    KPI Sources MUST identify an existing inspectable system, query, report,
+    survey, audit path, or evidence dossier, or explicitly label the source as
+    planned/not-yet-built with the owner and plan to make it real. Plausible
+    report names MUST NOT be presented as current truth when they do not exist.
+  measurement-definition: >
+    KPIs MUST define or link to definitions for their measured population,
+    numerator/denominator or exact calculation, and ambiguous terms such as
+    active project, prioritized work item, completed work item, impact delta, or
+    trending toward target.
+  observability-before-targeting: >
+    KPIs MUST state whether the measured population and source are currently
+    observable. If they are not observable, the KPI MUST either be rewritten to an
+    observable proxy, labeled as future/planned instrumentation, or record the
+    unresolved user/product question needed before the KPI can be truth-grounded.
+  target-rationale: >
+    KPI targets MUST include or link to rationale and a time horizon, and MUST
+    distinguish evidence-backed thresholds from initial product judgment.
+  aggregate-kpi-safeguards: >
+    Aggregate KPIs, including KPIs about other KPIs trending toward target, MUST
+    document safeguards against circular validation or counting weak/invalid
+    underlying KPIs as mission success.
+  owner-accountability: >
+    Every KPI MUST name an owner accountable for moving it, and a KPI set with a
+    single owner for all data pipelines, definitions, and impact reconciliation
+    SHOULD be reviewed for bottleneck risk.
+
+verification_bash_command:
+  # Required sections present and in order
+  - "awk '/^## Purpose/{p=NR} /^## Mission success/{s=NR} /^## KPIs/{k=NR} END{if(!p||!s||!k){print \"FAIL: need ## Purpose, ## Mission success, ## KPIs\"; exit 1} if(!(p<s && s<k)){print \"FAIL: sections out of order\"; exit 1}}' \"$1\""
+  # KPI table has the required header columns
+  - "awk '/^## KPIs/{f=1} f&&/^\\|/{print; exit}' \"$1\" | grep -qiE 'Metric.*Baseline.*Target.*Source.*Cadence.*Owner' || { echo 'FAIL: KPI table must have columns Metric|Baseline|Target|Source|Cadence|Owner'; exit 1; }"
+  # Every KPI data row must have a non-empty Target and Source (skip header + separator rows)
+  - "awk '/^## KPIs/{f=1;next} f&&/^\\|/{n++; if(n>2){split($0,c,\"|\"); if(c[5]~/^[[:space:]]*$/||c[6]~/^[[:space:]]*$/){print \"FAIL: KPI row missing Target or Source: \"$0; exit 1}}}' \"$1\""
+
+references:
+  - path: "https://www.rfc-editor.org/rfc/rfc2119"
+    description: "RFC 2119 — Key words for use in RFCs to Indicate Requirement Levels."

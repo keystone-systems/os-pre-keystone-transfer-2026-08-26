@@ -1,0 +1,7 @@
+id: shared
+label: Shared Project Context
+template: true
+controls:
+  append_system_prompt:
+    - .outfitter/prompts/project-steering-and-governance.md
+    - .outfitter/prompts/prose.md

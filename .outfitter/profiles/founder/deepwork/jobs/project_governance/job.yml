@@ -1,0 +1,383 @@
+name: project_governance
+summary: "Initialize, adopt, upgrade, or diagnose Link-governed repository baselines."
+
+step_arguments:
+  - name: project_folder
+    description: "Project folder containing main/ and worktrees/. Defaults to the current working directory when omitted."
+    type: string
+
+  - name: initial_project_idea
+    description: "Short initial idea supplied by the human during setup."
+    type: string
+
+  - name: mission_clarifications
+    description: "Concise answers collected while shaping governance docs."
+    type: string
+
+  - name: requirements_start_choice
+    description: "Whether the human chose to start requirement shaping after init."
+    type: string
+
+  - name: focus
+    description: "Governance document focus for shape workflow. Defaults to requirements."
+    type: string
+
+  - name: validation_evidence
+    description: "Markdown file under the operator repo's .deepwork/tmp/ directory containing commands run and pass/fail output for the current workflow. This is temporary implementation evidence, not a main-repo conformance report. Do not write workflow evidence under .deepwork/evidence/."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        Confirm the evidence lists the project folder, main repo path, workflow,
+        commands run, and pass/fail results. Fail if it says or shows that a repo received
+        `.link/conformance-report.*`, `docs/link/conformance-report.md`, or any
+        equivalent generated conformance report.
+
+workflows:
+  doctor:
+    summary: "Audit a project folder's main repo for Project governance baseline conformance without changing it."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Link-governed repositories keep governance artifacts at the repo root,
+      Outfitter profiles under `.outfitter/profiles/`, and implementation packages
+      under root `code/`. Static `.deepreview`, `.deepwork/schemas/**/deepschema.yml`,
+      and `.outfitter/profiles/**` files are copied from Link source artifacts;
+      do not synthesize them. Validation is pass/fail command and review output
+      only. Do not write a main-repo conformance report.
+    steps:
+      - name: run_doctor
+        inputs:
+          project_folder:
+            required: false
+        instructions: |
+          Determine the project folder from `project_folder` or the current working
+          directory. The main repo is always `<project-folder>/main`; if the current
+          working directory is already `main`, use its parent as the project folder.
+          Do not modify the main repo.
+
+          Run:
+
+          ```sh
+          node .outfitter/profiles/founder/deepwork/jobs/project_governance/scripts/check-governance.mjs --target <project-folder>/main
+          ```
+
+          If the founder profile is installed outside the current working directory,
+          resolve the script path from the active profile resources instead. Then preview
+          applicable DeepReview tasks with `deepwork_get_review_instructions` when
+          available, using changed or representative governed files. If the repo is
+          missing `.deepreview`, report that DeepReview cannot be the merge gate yet.
+
+          Write `.deepwork/tmp/project-governance-doctor.md` in the current working
+          directory with the project folder, main repo path, commands, exit statuses,
+          and summarized output. This file is workflow evidence only and must not be
+          copied into a main repo as a conformance report.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          no_conformance_report: "The doctor workflow MUST NOT write a main-repo conformance report."
+
+  init:
+    summary: "Create a new Link-governed project folder and write a minimal mission."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Greenfield setup is founder-owned. `/skill:project-setup` only routes here;
+      this workflow owns onboarding questions and setup sequencing.
+
+      Use `ask_user_question` user questions.
+
+      Default layout:
+
+      ```text
+      <project-folder>/
+        main/       # git repo on branch main
+        worktrees/  # sibling worktree container
+      ```
+    steps:
+      - name: collect_setup_inputs
+        inputs:
+          project_folder:
+            required: false
+          initial_project_idea:
+            required: false
+        instructions: |
+          Collect only missing setup inputs.
+
+          If `project_folder` is not supplied, the first
+          question MUST ask for the project folder. Include a recommended default option
+          for the current project directory/current working directory. A custom
+          answer may be any directory path.
+
+          Also collect a short `initial_project_idea` if missing.
+        outputs:
+          project_folder:
+            required: true
+          initial_project_idea:
+            required: true
+
+      - name: run_project_setup_script
+        inputs:
+          project_folder:
+            required: true
+        instructions: |
+          Run the founder setup script from the active founder profile resources:
+
+          ```sh
+          node .outfitter/profiles/founder/skills/project-setup/scripts/init-project.mjs \
+            --project-folder <project-folder>
+          ```
+
+          The project layout is always:
+
+          ```text
+          <project-folder>/main       # default branch checkout and git repo
+          <project-folder>/worktrees  # sibling worktree container
+          ```
+
+          Use the script output directly as setup feedback.
+        outputs:
+          project_folder:
+            required: true
+
+      - name: shape_minimal_mission
+        inputs:
+          project_folder:
+            required: true
+          initial_project_idea:
+            required: true
+        instructions: |
+          The setup script has already copied `<project-folder>/main/docs/mission.md` from the terse
+          template. Read that file, use its markdown comments as edit guidance,
+          ask one compact grouped `ask_user_question` set only for gaps not already
+          answered by `initial_project_idea`, then erase the comments in the
+          sections you fill.
+
+          Suggested questions:
+
+          - Who is the first user/customer?
+          - What outcome should the project deliver first?
+          - How would we know the project is working?
+          - Who owns the first success measure?
+
+          During setup, fill only the minimal purpose and mission-success content.
+          Do not add or seed a KPI table here; leave the KPI section comment that
+          points to the `project_kpi/create` workflow unless the user explicitly
+          asks to start KPI work. Use `unknown` rather than inventing facts. Do not
+          write a raw idea file and do not create a raw-idea commit.
+
+      - name: announce_repo_ready_and_offer_requirements
+        inputs:
+          project_folder:
+            required: true
+        instructions: |
+          Tell the user:
+
+          ```text
+          Ready: <project-folder>/main is initialized on branch main.
+          Worktrees folder: <project-folder>/worktrees
+          Starter mission: <project-folder>/main/docs/mission.md
+          ```
+
+          Then ask via `ask_user_question`:
+
+          ```text
+          Would you like to start writing requirements now?
+          ```
+
+          Options:
+
+          - `Start requirements (Recommended)` — start `project_governance/shape`
+            with `project_folder=<project-folder>` and `focus=requirements`.
+          - `Not now` — leave the repo ready and tell the user they can run
+            `project_governance/shape` later.
+
+        outputs:
+          requirements_start_choice:
+            required: true
+
+  shape:
+    summary: "Shape mission, requirements, architecture, or governance docs after setup."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Use this workflow for first requirements immediately after init and for later
+      rework of mission, requirements, architecture, and governance docs. Keep
+      questions concise. Use `ask_user_question` for user decisions.
+    steps:
+      - name: collect_shape_inputs
+        inputs:
+          project_folder:
+            required: true
+          focus:
+            required: false
+        instructions: |
+          Confirm `project_folder` and determine `focus`, defaulting to `requirements`.
+          The main repo is always `<project-folder>/main`.
+          Ask concise questions only for missing requirement-shaping facts: first
+          user, job, mission KPI or `none`, observable outcome, and verification
+          path.
+        outputs:
+          focus:
+            required: true
+          mission_clarifications:
+            required: true
+
+      - name: update_governance_docs
+        inputs:
+          project_folder:
+            required: true
+          focus:
+            required: true
+          mission_clarifications:
+            required: true
+        instructions: |
+          For `focus=requirements`, update
+          `<project-folder>/main/docs/requirements/REQ-001-project-foundation.md` with a
+          minimal first requirement. Preserve stable requirement IDs if the file
+          already has project-specific content. Use `unknown` or `none — reason`
+          honestly rather than inventing links.
+
+      - name: validate_shape_changes
+        inputs:
+          project_folder:
+            required: true
+        instructions: |
+          Validate changed governance docs with available DeepSchema/DeepReview
+          guidance:
+
+          ```sh
+          git -C <project-folder>/main status --short
+          git -C <project-folder>/main diff -- docs/mission.md docs/requirements docs/architecture.md
+          ```
+
+  adopt:
+    summary: "Add Project governance to an existing project folder without rewriting app source or git history."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Adoption happens in a branch/PR. Preserve existing application source and
+      git history. Copy missing Project governance artifacts and Outfitter profiles
+      from Link source artifacts, but do not claim the repo is conformant until check
+      tools, DeepSchema, and DeepReview pass. Use normal main-repo git status/diff
+      for review evidence; do not use custom copy/diff scripts.
+    steps:
+      - name: prepare_adoption_branch
+        inputs:
+          project_folder:
+            required: true
+        instructions: |
+          Inspect the main repo's git status and branch. Require a reviewable
+          adoption branch such as `chore/adopt-project-governance` before making
+          changes. If the working tree contains unrelated changes, stop and ask
+          the user how to proceed.
+
+          Run `check-governance.mjs --target <project-folder>/main` first and capture the
+          missing/misplaced artifact list.
+        outputs:
+          validation_evidence:
+            required: true
+      - name: copy_missing_governance
+        inputs:
+          project_folder:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Clone Link into a temporary directory, defaulting to the public GitHub repo
+          and `main` unless the user supplied `LINK_TEMPLATE_REF` or another source:
+
+          ```sh
+          LINK_TEMPLATE_REPO_URL=${LINK_TEMPLATE_REPO_URL:-https://github.com/ai-outfitter/link.git}
+          LINK_TEMPLATE_REF=${LINK_TEMPLATE_REF:-main}
+          LINK_TEMPLATE_DIR=$(mktemp -d)
+          git clone --depth 1 --filter=blob:none --sparse --branch "$LINK_TEMPLATE_REF" "$LINK_TEMPLATE_REPO_URL" "$LINK_TEMPLATE_DIR/link"
+          git -C "$LINK_TEMPLATE_DIR/link" sparse-checkout set code/project-repo-template .outfitter .deepwork/schemas
+          ```
+
+          Copy only missing governance artifacts from `$LINK_TEMPLATE_DIR/link/code/project-repo-template/`
+          and current profile/schema artifacts from `$LINK_TEMPLATE_DIR/link/.outfitter/` and
+          `$LINK_TEMPLATE_DIR/link/.deepwork/schemas/`. For files that already exist,
+          use normal git diff to show drift and ask before overwriting:
+
+          ```sh
+          git -C <project-folder>/main status --short
+          git -C <project-folder>/main diff -- .deepreview .deepwork .outfitter README.md AGENTS.md CONTRIBUTING.md docs code/README.md
+          ```
+
+          Preserve app source files and git history. Do not backfill requirements,
+          infer docstring links, or synthesize DeepReview/DeepSchema/profile content.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          preserve_app_history: "Adoption MUST NOT rewrite application source files or git history."
+      - name: validate_adoption
+        inputs:
+          project_folder:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Re-run `check-governance.mjs --target <project-folder>/main`, then preview/run
+          DeepReview and confirm DeepSchema coverage for governed files. Append
+          normal `git status --short` and relevant `git diff` output to the evidence.
+          Remaining content gaps should be expressed as failing output/review feedback,
+          not as a generated report.
+        outputs:
+          validation_evidence:
+            required: true
+
+  upgrade:
+    summary: "Bring an already Link-governed project folder to the current static governance baseline."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Upgrade copies current static policy artifacts and Outfitter profiles from
+      Link source artifacts or leaves a PR-review diff for human decision. It does
+      not generate policy and does not create a main-repo conformance report. Use
+      normal main-repo git status/diff for review evidence; do not use custom
+      copy/diff scripts.
+    steps:
+      - name: compare_template
+        inputs:
+          project_folder:
+            required: true
+        instructions: |
+          Run `check-governance.mjs --target <project-folder>/main`. If `<project-folder>/main` lacks the
+          Link baseline entirely, route the user to `adopt` instead.
+
+          Clone Link into a temporary directory using the same `LINK_TEMPLATE_REPO_URL`
+          and `LINK_TEMPLATE_REF` convention as adoption. Compare `.deepreview`,
+          `.deepwork/schemas/**`, `.outfitter/**`, and `code/README.md` by copying
+          proposed updates only after approval and showing normal git diff:
+
+          ```sh
+          git -C <project-folder>/main diff -- .deepreview .deepwork .outfitter code/README.md
+          ```
+        outputs:
+          validation_evidence:
+            required: true
+      - name: copy_current_policy
+        inputs:
+          project_folder:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Copy safe missing or approved outdated `.deepreview`, `.deepwork/schemas/**`,
+          `.outfitter/**`, and `code/README.md` from the cloned Link source/template.
+          Overwrite only after explicit approval and only for static template-owned
+          artifacts. Do not overwrite project docs or source code by default.
+
+          Record normal `git status --short` and relevant `git diff` output.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          copy_static_policy: "Upgrade MUST copy DeepReview, DeepSchema, and Outfitter profile content from Link source artifacts rather than generating it."
+      - name: validate_upgrade
+        inputs:
+          project_folder:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Re-run `check-governance.mjs --target <project-folder>/main`, then preview/run
+          DeepReview and confirm DeepSchema coverage for governed files. Append
+          commands and outcomes to `validation_evidence`. The final result is
+          pass/fail evidence only.
+        outputs:
+          validation_evidence:
+            required: true

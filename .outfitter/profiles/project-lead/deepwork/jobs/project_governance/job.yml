@@ -1,0 +1,195 @@
+name: project_governance
+summary: "Adopt, upgrade, or diagnose Link-governed repository baselines."
+
+step_arguments:
+  - name: target_repo
+    description: "Path to the repository root being adopted, upgraded, or checked. Defaults to the current working directory when omitted."
+    type: string
+
+  - name: validation_evidence
+    description: "Markdown file under the operator repo's .deepwork/tmp/ directory containing commands run and pass/fail output for the current workflow. This is temporary implementation evidence, not a target-repo conformance report. Do not write workflow evidence under .deepwork/evidence/."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        Confirm the evidence lists the target path, workflow, commands run, and
+        pass/fail results. Fail if it says or shows that a target repo received
+        `.link/conformance-report.*`, `docs/link/conformance-report.md`, or any
+        equivalent generated conformance report.
+
+workflows:
+  doctor:
+    summary: "Audit a repo for Project governance baseline conformance without changing it."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Link-governed repositories keep governance artifacts at the repo root,
+      Outfitter profiles under `.outfitter/profiles/`, and implementation packages
+      under root `code/`. Static `.deepreview`, `.deepwork/schemas/**/deepschema.yml`,
+      and `.outfitter/profiles/**` files are copied from Link source artifacts;
+      do not synthesize them. Validation is pass/fail command and review output
+      only. Do not write a target-repo conformance report.
+    steps:
+      - name: run_doctor
+        inputs:
+          target_repo:
+            required: false
+        instructions: |
+          Determine the target repo root from `target_repo` or the current working
+          directory. Do not modify the target repo.
+
+          Run:
+
+          ```sh
+          node .outfitter/profiles/project-lead/deepwork/jobs/project_governance/scripts/check-governance.mjs --target <target-repo>
+          ```
+
+          If the project-lead profile is installed outside the current working directory,
+          resolve the script path from the active profile resources instead. Then preview
+          applicable DeepReview tasks with `deepwork_get_review_instructions` when
+          available, using changed or representative governed files. If the repo is
+          missing `.deepreview`, report that DeepReview cannot be the merge gate yet.
+
+          Write `.deepwork/tmp/project-governance-doctor.md` in the current working
+          directory with the target path, commands, exit statuses, and summarized
+          output. This file is workflow evidence only and must not be copied into a
+          target repo as a conformance report.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          no_target_report: "The doctor workflow MUST NOT write a target-repo conformance report."
+
+  adopt:
+    summary: "Add Project governance to an existing repo without rewriting app source or git history."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Adoption happens in a branch/PR. Preserve existing application source and
+      git history. Copy missing Project governance artifacts and Outfitter profiles
+      from Link source artifacts, but do not claim the repo is conformant until check
+      tools, DeepSchema, and DeepReview pass. Use normal target-repo git status/diff
+      for review evidence; do not use custom copy/diff scripts.
+    steps:
+      - name: prepare_adoption_branch
+        inputs:
+          target_repo:
+            required: true
+        instructions: |
+          Inspect the target repo's git status and branch. Require a reviewable
+          adoption branch such as `chore/adopt-project-governance` before making
+          changes. If the working tree contains unrelated changes, stop and ask
+          the user how to proceed.
+
+          Run `check-governance.mjs --target <target-repo>` first and capture the
+          missing/misplaced artifact list.
+        outputs:
+          validation_evidence:
+            required: true
+      - name: copy_missing_governance
+        inputs:
+          target_repo:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Clone Link into a temporary directory, defaulting to the public GitHub repo
+          and `main` unless the user supplied `LINK_TEMPLATE_REF` or another source:
+
+          ```sh
+          LINK_TEMPLATE_REPO_URL=${LINK_TEMPLATE_REPO_URL:-https://github.com/ai-outfitter/link.git}
+          LINK_TEMPLATE_REF=${LINK_TEMPLATE_REF:-main}
+          LINK_TEMPLATE_DIR=$(mktemp -d)
+          git clone --depth 1 --filter=blob:none --sparse --branch "$LINK_TEMPLATE_REF" "$LINK_TEMPLATE_REPO_URL" "$LINK_TEMPLATE_DIR/link"
+          git -C "$LINK_TEMPLATE_DIR/link" sparse-checkout set code/project-repo-template .outfitter .deepwork/schemas
+          ```
+
+          Copy only missing governance artifacts from `$LINK_TEMPLATE_DIR/link/code/project-repo-template/`
+          and current profile/schema artifacts from `$LINK_TEMPLATE_DIR/link/.outfitter/` and
+          `$LINK_TEMPLATE_DIR/link/.deepwork/schemas/`. For files that already exist,
+          use normal git diff to show drift and ask before overwriting:
+
+          ```sh
+          git -C <target-repo> status --short
+          git -C <target-repo> diff -- .deepreview .deepwork .outfitter README.md AGENTS.md CONTRIBUTING.md docs code/README.md
+          ```
+
+          Preserve app source files and git history. Do not backfill requirements,
+          infer docstring links, or synthesize DeepReview/DeepSchema/profile content.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          preserve_app_history: "Adoption MUST NOT rewrite application source files or git history."
+      - name: validate_adoption
+        inputs:
+          target_repo:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Re-run `check-governance.mjs --target <target-repo>`, then preview/run
+          DeepReview and confirm DeepSchema coverage for governed files. Append
+          normal `git status --short` and relevant `git diff` output to the evidence.
+          Remaining content gaps should be expressed as failing output/review feedback,
+          not as a generated report.
+        outputs:
+          validation_evidence:
+            required: true
+
+  upgrade:
+    summary: "Bring an already Link-governed repo to the current static governance baseline."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Upgrade copies current static policy artifacts and Outfitter profiles from
+      Link source artifacts or leaves a PR-review diff for human decision. It does
+      not generate policy and does not create a target-repo conformance report. Use
+      normal target-repo git status/diff for review evidence; do not use custom
+      copy/diff scripts.
+    steps:
+      - name: compare_template
+        inputs:
+          target_repo:
+            required: true
+        instructions: |
+          Run `check-governance.mjs --target <target-repo>`. If the repo lacks the
+          Link baseline entirely, route the user to `adopt` instead.
+
+          Clone Link into a temporary directory using the same `LINK_TEMPLATE_REPO_URL`
+          and `LINK_TEMPLATE_REF` convention as adoption. Compare `.deepreview`,
+          `.deepwork/schemas/**`, `.outfitter/**`, and `code/README.md` by copying
+          proposed updates only after approval and showing normal git diff:
+
+          ```sh
+          git -C <target-repo> diff -- .deepreview .deepwork .outfitter code/README.md
+          ```
+        outputs:
+          validation_evidence:
+            required: true
+      - name: copy_current_policy
+        inputs:
+          target_repo:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Copy safe missing or approved outdated `.deepreview`, `.deepwork/schemas/**`,
+          `.outfitter/**`, and `code/README.md` from the cloned Link source/template.
+          Overwrite only after explicit approval and only for static template-owned
+          artifacts. Do not overwrite project docs or source code by default.
+
+          Record normal `git status --short` and relevant `git diff` output.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          copy_static_policy: "Upgrade MUST copy DeepReview, DeepSchema, and Outfitter profile content from Link source artifacts rather than generating it."
+      - name: validate_upgrade
+        inputs:
+          target_repo:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Re-run `check-governance.mjs --target <target-repo>`, then preview/run
+          DeepReview and confirm DeepSchema coverage for governed files. Append
+          commands and outcomes to `validation_evidence`. The final result is
+          pass/fail evidence only.
+        outputs:
+          validation_evidence:
+            required: true

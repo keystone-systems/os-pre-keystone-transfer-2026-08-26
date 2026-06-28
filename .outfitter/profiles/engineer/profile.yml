@@ -1,0 +1,5 @@
+id: engineer
+label: Engineer
+inherits:
+  - shared
+controls: {}

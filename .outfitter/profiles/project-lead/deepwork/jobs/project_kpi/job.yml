@@ -1,0 +1,495 @@
+name: project_kpi
+summary: "Create or explicitly amend truth-grounded project KPI artifacts from the project-lead profile."
+
+step_arguments:
+  - name: target_repo
+    description: "Path to the governed repository root. Defaults to the current working directory."
+    type: string
+
+  - name: kpi_id
+    description: "Durable KPI identifier, such as KPI-1. New KPIs should use the next available ID unless the user supplies one."
+    type: string
+
+  - name: kpi_title
+    description: "Short human-readable KPI title."
+    type: string
+
+  - name: kpi_purpose
+    description: "Why this KPI is needed and what mission or decision it supports."
+    type: string
+
+  - name: kpi_file
+    description: "Path to the KPI evidence dossier, normally docs/kpis/KPI-N.md."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS only if the KPI dossier is truth-grounded: it defines the measured
+        population and calculation, identifies an existing source or explicitly
+        labels planned instrumentation, includes baseline evidence or an
+        instrumentation plan, includes target rationale and horizon, names owner
+        and cadence, and records change history. FAIL if it invents a value,
+        treats an unobservable source as current truth, omits user-facing
+        uncertainty, or lacks a conscious change record.
+
+  - name: mission_file
+    description: "Path to the mission document updated to reference the KPI, normally docs/mission.md."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS only if the mission document references the KPI consistently, keeps
+        KPI IDs stable, defines ambiguous measurement terms, and does not present
+        planned instrumentation as current truth. FAIL if the mission text creates
+        orphan KPIs, missing evidence links, or unsupported success claims.
+
+  - name: reference_update_report
+    description: "Markdown report listing repository references updated and external references that are best-effort only."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS only if the report lists searched patterns, files changed, references
+        intentionally left unchanged, and external service references that cannot
+        be rewritten directly. For amendments, PASS only if it states that user
+        confirmation was obtained before changing KPI semantics. FAIL if it claims
+        old GitHub PRs or external services were fully updated without evidence.
+
+  - name: traceability_report
+    description: "Markdown report reviewing current KPIs and tracing them to repo references, implementation, and e2e tests where they exist; written to .deepwork/tmp/project-kpi-traceability.md."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS only if the report lists every current KPI found in the mission and
+        KPI dossiers, grep/search patterns used, implementation references found,
+        e2e or integration tests found, missing traceability, and whether gaps are
+        acceptable because implementation is planned. FAIL if it only reviews the
+        changed KPI or omits implementation/test traceability checks.
+
+  - name: validation_evidence
+    description: "Markdown evidence file listing DeepSchema, DeepReview, and command validation outcomes."
+    type: file_path
+    review:
+      strategy: individual
+      instructions: |
+        PASS only if the evidence lists DeepSchema discovery or write feedback,
+        DeepReview instructions or review outcomes for changed KPI files, command
+        outcomes, unresolved risks, and any user questions/answers. FAIL if KPI
+        files changed without DeepSchema/DeepReview validation or without noting
+        unanswered measurement questions.
+
+  - name: amendment_request
+    description: "Description of the requested KPI amendment and why the existing KPI may need to change."
+    type: string
+
+  - name: amendment_confirmation
+    description: "Verbatim user confirmation authorizing amendment of an existing KPI's semantics."
+    type: string
+
+workflows:
+  create:
+    summary: "Create a new truth-grounded project KPI and update mission references."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      Project KPIs are durable success contracts. Creation should be rigorous
+      enough that later amendments are rare. Do not invent sources, baselines, or
+      targets. If the measured population, source of truth, or instrumentation is
+      unclear, stop and ask the user whether to redefine the KPI around observable
+      artifacts, label it as planned instrumentation, or defer creation.
+
+      Use DeepSchema before writing KPI content so write/edit guidance informs
+      drafting. Use DeepReview after changes so unsupported or poorly researched
+      KPIs are caught before commit. KPI artifacts normally live in
+      docs/mission.md and docs/kpis/KPI-N.md.
+    steps:
+      - name: inspect_kpi_context
+        inputs:
+          target_repo:
+            required: false
+          kpi_purpose:
+            required: true
+        instructions: |
+          Resolve `target_repo`, defaulting to the current working directory.
+          Inspect existing `docs/mission.md`, `docs/kpis/`, `.deepwork/schemas/`,
+          and `.deepreview` rules. Confirm KPI DeepSchema coverage applies to the
+          mission and KPI dossier paths before drafting. If coverage is missing,
+          use the deepschema guidance available in the project to add or request
+          appropriate schema coverage before proceeding.
+
+          Identify the next available KPI ID unless `kpi_id` is provided. Check
+          whether the proposed KPI duplicates, overlaps, or conflicts with an
+          existing KPI.
+        outputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          validation_evidence:
+            required: true
+        process_requirements:
+          schema_first: "The step MUST verify KPI DeepSchema coverage before drafting KPI content, or stop with the missing coverage documented."
+
+      - name: define_measurement_contract
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          kpi_title:
+            required: true
+          kpi_purpose:
+            required: true
+        instructions: |
+          Define the KPI measurement contract before editing files:
+          - measured population;
+          - numerator/denominator or exact count/calculation;
+          - current source of truth or planned instrumentation;
+          - baseline value or explicit instrumentation plan;
+          - target, target rationale, and horizon;
+          - owner and cadence;
+          - assumptions, confidence, and open questions.
+
+          Ask the user for missing information. If the KPI is not currently
+          observable, ask whether to redefine it around observable artifacts,
+          label it as planned, or defer the KPI. Do not proceed by inventing a
+          proxy without explicit user approval.
+
+          Append the resulting contract and any user answers to
+          `validation_evidence`.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          no_unanswered_core_questions: "The measurement contract MUST resolve or explicitly record population, source, baseline, target, owner, cadence, and observability questions."
+
+      - name: draft_kpi_artifacts
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Create the KPI evidence dossier at `docs/kpis/<kpi_id>.md` and update
+          `docs/mission.md` so the mission success statement and KPI table refer
+          to the new KPI. Keep KPI IDs stable and do not renumber existing KPIs.
+
+          The dossier must include Definition, Source of truth, Baseline evidence,
+          Target rationale, Review cadence, and Change history sections. Planned
+          sources must be labeled planned/not-yet-current-truth. Unknown baselines
+          must include an instrumentation plan, owner, and date or trigger.
+        outputs:
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          validation_evidence:
+            required: true
+
+      - name: run_kpi_review
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+        instructions: |
+          Run the `review` workflow from this `project_kpi` job against the target
+          repository after drafting the KPI. If workflow delegation is available,
+          start `project_kpi/review` with the same `target_repo`; otherwise follow
+          the `review` workflow instructions inline.
+
+          The review workflow writes `.deepwork/tmp/project-kpi-traceability.md`.
+          Use that file as the `traceability_report` output. Do not write the
+          traceability report into `docs/kpis/`; it is workflow evidence for now.
+        outputs:
+          traceability_report:
+            required: true
+        process_requirements:
+          review_workflow_used: "The step MUST run or inline the project_kpi `review` workflow and MUST output `.deepwork/tmp/project-kpi-traceability.md`."
+
+      - name: update_creation_references
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          traceability_report:
+            required: true
+        instructions: |
+          Search the repository for mission/KPI indexes, milestone dossiers,
+          requirement references, README references, project-lead profile
+          examples, and traceability gaps that should link to the new KPI. Update
+          committed repository files where appropriate. Do not rewrite git history
+          or old external service records.
+
+          Write `docs/kpis/<kpi_id>-reference-update.md` summarizing searched
+          patterns, files updated, files intentionally not changed, and external
+          references that are best-effort only.
+        outputs:
+          reference_update_report:
+            required: true
+        process_requirements:
+          no_history_rewrite: "The step MUST NOT rewrite git history or claim external service references were updated unless it actually updated them."
+
+      - name: validate_created_kpi
+        inputs:
+          target_repo:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          reference_update_report:
+            required: true
+          traceability_report:
+            required: true
+          validation_evidence:
+            required: true
+        instructions: |
+          Run deterministic validation available in the target repo for mission
+          and KPI evidence files. Preview or run DeepReview for `mission_file`,
+          `kpi_file`, `traceability_report`, and `reference_update_report`; at minimum call
+          `deepwork_get_review_instructions` with those files and
+          `autostart_reviews_if_possible: false` when the tool is available.
+
+          Append commands, DeepSchema/DeepReview results, unresolved risks, and
+          final recommendations to `validation_evidence`.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          review_required: "The created KPI MUST be checked with applicable DeepSchema and DeepReview guidance before the workflow is considered complete."
+
+  amend:
+    summary: "Amend an existing KPI only after explicit user confirmation and best-effort reference updates."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      KPI amendments are exceptional because KPIs are durable references used by
+      mission docs, dossiers, milestones, PRs, issues, and external services.
+      Agents must never amend KPI semantics without explicit user confirmation.
+      Prefer creating a new KPI, appending a successor KPI, or recording a planned
+      instrumentation update when that preserves history better.
+
+      Repository file updates are best effort for committed files. External
+      systems such as old GitHub PRs, issues, dashboards, and third-party services
+      usually cannot be rewritten safely; document them as external references
+      requiring follow-up instead of claiming they were fixed.
+    steps:
+      - name: inspect_existing_kpi
+        inputs:
+          target_repo:
+            required: false
+          kpi_id:
+            required: true
+          amendment_request:
+            required: true
+        instructions: |
+          Resolve `target_repo`, locate the existing KPI dossier, mission row,
+          success statements, and repository references to `kpi_id`. Determine
+          whether the request changes KPI semantics (definition, population,
+          source, baseline, target, cadence, owner, or interpretation) or is only
+          a typo/formatting/evidence update.
+
+          Summarize why amendment may be necessary and identify alternatives:
+          leave as-is, add evidence, create a successor KPI, or amend in place.
+          Do not edit KPI artifacts in this step.
+        outputs:
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          reference_update_report:
+            required: true
+        process_requirements:
+          no_edits_before_confirmation: "The step MUST NOT edit KPI artifacts before amendment authorization is obtained."
+
+      - name: confirm_amendment
+        inputs:
+          kpi_id:
+            required: true
+          amendment_request:
+            required: true
+          reference_update_report:
+            required: true
+        instructions: |
+          Ask the user explicitly whether they want to amend the existing KPI in
+          place. Explain that amendment is typically discouraged because references
+          may exist across committed files and external services. Explain that repo
+          references can be updated best-effort, while old GitHub PRs, issues, or
+          third-party services may only be documented for follow-up.
+
+          If the user does not explicitly confirm amendment, stop and recommend a
+          safer alternative such as adding evidence, creating a successor KPI, or
+          leaving the KPI unchanged. Output the user's confirmation verbatim only
+          when they clearly authorize in-place amendment.
+        outputs:
+          amendment_confirmation:
+            required: true
+        process_requirements:
+          explicit_confirmation: "The step MUST obtain explicit user confirmation before any semantic KPI amendment can proceed."
+
+      - name: amend_kpi_artifacts
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          amendment_request:
+            required: true
+          amendment_confirmation:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+        instructions: |
+          Amend the KPI dossier and mission references according to the confirmed
+          request. Preserve the KPI ID unless the user explicitly requested a
+          successor KPI instead. Update Change history with date, reason,
+          reviewer/decision owner, the verbatim confirmation or a pointer to it,
+          and whether measurement semantics changed.
+
+          Maintain truth-grounding rigor: definitions, sources, baselines, target
+          rationale, observability, and planned instrumentation must remain clear.
+        outputs:
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+        process_requirements:
+          confirmation_used: "The step MUST NOT amend KPI semantics unless `amendment_confirmation` clearly authorizes the amendment."
+
+      - name: run_kpi_review
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          amendment_confirmation:
+            required: true
+        instructions: |
+          Run the `review` workflow from this `project_kpi` job against the target
+          repository after amending the KPI. If workflow delegation is available,
+          start `project_kpi/review` with the same `target_repo`; otherwise follow
+          the `review` workflow instructions inline.
+
+          The review workflow writes `.deepwork/tmp/project-kpi-traceability.md`.
+          Use that file as the `traceability_report` output. Do not write the
+          traceability report into `docs/kpis/`; it is workflow evidence for now.
+        outputs:
+          traceability_report:
+            required: true
+        process_requirements:
+          review_workflow_used: "The step MUST run or inline the project_kpi `review` workflow and MUST output `.deepwork/tmp/project-kpi-traceability.md`."
+
+      - name: update_amendment_references
+        inputs:
+          target_repo:
+            required: true
+          kpi_id:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          traceability_report:
+            required: true
+        instructions: |
+          Search committed repository files for references to the amended KPI ID,
+          old title, old definition, old source, old target, traceability gaps,
+          and other changed terminology. Best-effort update internal files that
+          should follow the amendment. Do not rewrite git history.
+
+          Identify likely external references such as GitHub PRs/issues,
+          dashboards, docs sites, or registries that may still mention the old KPI
+          semantics. Do not claim they were updated unless you actually update
+          them with an authenticated tool and user approval. Write or update the
+          `reference_update_report` with searched patterns, files changed,
+          residual risks, and external follow-up items.
+        outputs:
+          reference_update_report:
+            required: true
+        process_requirements:
+          best_effort_external_refs: "The step MUST treat external services and historical committed references as best-effort follow-up, not guaranteed rewrites."
+
+      - name: validate_amended_kpi
+        inputs:
+          target_repo:
+            required: true
+          kpi_file:
+            required: true
+          mission_file:
+            required: true
+          reference_update_report:
+            required: true
+          traceability_report:
+            required: true
+          amendment_confirmation:
+            required: true
+        instructions: |
+          Run deterministic validation available in the target repo for mission
+          and KPI evidence files. Preview or run DeepReview for `mission_file`,
+          `kpi_file`, `traceability_report`, and `reference_update_report`; at minimum call
+          `deepwork_get_review_instructions` with those files and
+          `autostart_reviews_if_possible: false` when available.
+
+          Write `.deepwork/tmp/project-kpi-amend-validation.md` with validation
+          commands, DeepSchema/DeepReview results, the amendment confirmation,
+          reference update summary, external follow-up items, and unresolved risks.
+        outputs:
+          validation_evidence:
+            required: true
+        process_requirements:
+          amendment_review_required: "The amended KPI MUST be checked with applicable DeepSchema and DeepReview guidance, and the validation evidence MUST include the explicit amendment confirmation."
+
+  review:
+    summary: "Review current project KPIs for truth-grounding, traceability, implementation, and tests."
+    common_job_info_provided_to_all_steps_at_runtime: |
+      KPI review is a read-only workflow. It inspects current KPI artifacts and
+      searches the repository for traceability to implementation, instrumentation,
+      validation scripts, and e2e/integration/acceptance tests. The traceability
+      report is workflow evidence and belongs at `.deepwork/tmp/project-kpi-traceability.md`
+      for now, not in `docs/kpis/`.
+    steps:
+      - name: review_traceability
+        inputs:
+          target_repo:
+            required: false
+        instructions: |
+          Resolve `target_repo`, defaulting to the current working directory. Do
+          not edit mission or KPI source files.
+
+          Inventory every KPI in `docs/mission.md` and `docs/kpis/KPI-*.md`.
+          Use grep or ripgrep to search for KPI IDs, KPI titles, source names,
+          implementation code, instrumentation scripts, validation scripts, and
+          e2e/integration/acceptance tests. Check common locations such as docs,
+          src, scripts, tests, e2e, integration, .github workflows, and profile/job
+          files.
+
+          Write `.deepwork/tmp/project-kpi-traceability.md` with:
+          - every KPI found in `docs/mission.md` and `docs/kpis/KPI-*.md`;
+          - search patterns and commands used;
+          - mission/dossier references;
+          - implementation or instrumentation references, if any;
+          - e2e/integration/acceptance tests, if any;
+          - missing traceability and whether each gap is acceptable because the
+            KPI is explicitly planned/future instrumentation;
+          - stale or conflicting references, if any.
+        outputs:
+          traceability_report:
+            required: true
+        process_requirements:
+          read_only: "The review workflow MUST NOT edit KPI source artifacts."
+          all_kpis_reviewed: "The traceability review MUST inspect all current KPIs and grep for implementation and e2e/integration test references where they may exist."
