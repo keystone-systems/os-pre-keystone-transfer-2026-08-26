@@ -15,11 +15,16 @@ with lib;
 let
   cfg = config.keystone.tpm;
 
-  credstoreDevice =
-    if config.keystone.storage.type == "zfs" then
-      "/dev/zvol/rpool/credstore"
+  storageCfg = config.keystone.storage;
+
+  # Every LUKS volume that prompts at boot must carry a TPM2 token.
+  luksDevices =
+    if storageCfg.type == "zfs" then
+      [ "/dev/zvol/rpool/credstore" ]
     else
-      "/dev/disk/by-partlabel/disk-root-root";
+      [ "/dev/disk/by-partlabel/disk-root-root" ]
+      ++ optional (storageCfg.hibernate && storageCfg.swapSize != "")
+        "/dev/disk/by-partlabel/disk-root-swap";
 
   pcrString = concatStringsSep "," (map toString cfg.pcrs);
 
@@ -30,27 +35,22 @@ let
       config.systemd.package
     ];
     text = ''
-      device="${credstoreDevice}"
-
       if ! bootctl status 2>/dev/null | grep -q "Secure Boot: enabled (user)"; then
         echo "error: Secure Boot is not enabled in user mode; enroll would bind wrong PCR 7 values" >&2
         exit 1
       fi
 
-      if cryptsetup luksDump "$device" | grep -q systemd-tpm2; then
-        echo "TPM2 token already enrolled on $device; re-enrolling."
-      fi
-
       # PASSWORD env (or interactive prompt) supplies the current passphrase.
-      systemd-cryptenroll "$device" \
-        --tpm2-device=auto \
-        --tpm2-pcrs=${pcrString} \
-        --wipe-slot=tpm2
-
-      cryptsetup luksDump "$device" | grep -q systemd-tpm2
-      echo "TPM2 token enrolled on $device (PCRs ${pcrString})."
-      echo "Reboot to verify automatic unlock, then replace the default password:"
-      echo "  cryptsetup luksChangeKey $device"
+      for device in ${concatStringsSep " " luksDevices}; do
+        systemd-cryptenroll "$device" \
+          --tpm2-device=auto \
+          --tpm2-pcrs=${pcrString} \
+          --wipe-slot=tpm2
+        cryptsetup luksDump "$device" | grep -q systemd-tpm2
+        echo "TPM2 token enrolled on $device (PCRs ${pcrString})."
+      done
+      echo "Reboot to verify automatic unlock, then replace the default password with"
+      echo "cryptsetup luksChangeKey on each device."
     '';
   };
 in

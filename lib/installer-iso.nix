@@ -3,6 +3,7 @@
 # (nixos-anywhere) or locally (ks install).
 {
   lib,
+  pkgs,
   fleet,
   modulesPath,
   ...
@@ -13,6 +14,10 @@
   ];
 
   users.users.root.openssh.authorizedKeys.keys = fleet.sshAuthorizedKeys;
+
+  # Secure Boot keys are generated in the install environment and seeded into
+  # the target before lanzaboote signs the boot chain.
+  environment.systemPackages = [ pkgs.sbctl ];
 
   services.openssh.enable = true;
   services.openssh.settings.PermitRootLogin = lib.mkForce "prohibit-password";
