@@ -73,6 +73,11 @@ let
       echo "[4/4] Installing system..."
       nixos-install --system "$system" --no-root-passwd --no-channel-copy
 
+      # Unexported pools keep the installer's hostid and refuse to import on
+      # the installed system's first boot.
+      umount -R /mnt 2>/dev/null || true
+      zpool export -a 2>/dev/null || true
+
       cat <<'EOF'
       Install complete. Next steps:
         1. reboot (unlock with the default password "keystone")

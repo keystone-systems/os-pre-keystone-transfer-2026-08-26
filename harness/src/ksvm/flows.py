@@ -156,7 +156,12 @@ def install(fleet: Fleet, vm: VM, iso: Path, via_iso: bool = False) -> None:
         _nixos_anywhere(fleet, vm, "install")
 
     log(f"{vm.name}: install done; powering off and ejecting ISO")
-    sshutil.run(fleet, vm, "sync; poweroff", check=False, timeout=30)
+    # Export the pool: an unexported pool keeps the installer's hostid and the
+    # installed system refuses to import it at boot.
+    sshutil.run(
+        fleet, vm, "umount -R /mnt 2>/dev/null; zpool export -a 2>/dev/null; sync; poweroff",
+        check=False, timeout=60,
+    )
     machine.wait_poweroff()
 
     # Boot A: Secure Boot still in setup mode; unlock with default password.
