@@ -7,6 +7,7 @@
 {
   lib,
   config,
+  modulesPath,
   ...
 }:
 let
@@ -19,6 +20,10 @@ let
   ip = lanIPs.${name} or null;
 in
 {
+  # virtio drivers in the initrd — without them the installed system cannot
+  # see its own disk.
+  imports = [ (modulesPath + "/profiles/qemu-guest.nix") ];
+
   users.users.root.openssh.authorizedKeys.keys = [
     (builtins.readFile ./keys/harness_ed25519.pub)
   ];

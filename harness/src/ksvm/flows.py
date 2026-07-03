@@ -17,6 +17,8 @@ Install sequence per VM (fully automated):
 from __future__ import annotations
 
 import json
+import re
+import socket
 import subprocess
 import threading
 import time
@@ -51,7 +53,13 @@ def build_iso(fleet: Fleet) -> Path:
 
 
 class PromptAnswerer:
-    """Answer LUKS passphrase prompts on the serial console until stopped."""
+    """Answer LUKS passphrase prompts on the serial console until stopped.
+
+    Holds one persistent connection: QEMU's socket chardev discards output
+    while no client is attached, so reconnect gaps would eat the prompt. On
+    (re)connect a newline is sent — a pending systemd-ask-password prompt
+    treats it as an empty attempt and re-prompts.
+    """
 
     def __init__(self, machine: Machine, password: str = LUKS_DEFAULT_PASSWORD):
         self.machine = machine
@@ -61,13 +69,32 @@ class PromptAnswerer:
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def _run(self) -> None:
+        rx = re.compile(LUKS_PROMPT.encode())
         while not self._stop.is_set():
-            if self.machine.serial_expect(
-                LUKS_PROMPT, self.password + "\n", timeout=15, quiet=True
-            ):
-                self.answered += 1
-                log(f"{self.machine.vm.name}: answered LUKS passphrase prompt")
-                time.sleep(3)
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.settimeout(2)
+            buf = b""
+            try:
+                sock.connect(str(self.machine.serial_sock))
+                sock.sendall(b"\n")
+                while not self._stop.is_set():
+                    try:
+                        chunk = sock.recv(4096)
+                    except TimeoutError:
+                        continue
+                    if not chunk:
+                        break  # QEMU went away (reboot/poweroff); reconnect
+                    buf += chunk
+                    if rx.search(buf):
+                        sock.sendall(self.password.encode() + b"\n")
+                        self.answered += 1
+                        log(f"{self.machine.vm.name}: answered LUKS passphrase prompt")
+                        buf = b""
+            except OSError:
+                pass
+            finally:
+                sock.close()
+            self._stop.wait(1)
 
     def __enter__(self) -> PromptAnswerer:
         self._thread.start()
