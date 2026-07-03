@@ -251,7 +251,7 @@ def _headscale_authkey(fleet: Fleet, server: VM) -> str:
         server,
         "headscale preauthkeys create --user fleet --reusable --expiration 24h -o json",
     ).stdout.strip()
-    parsed = json.loads(out.splitlines()[-1])
+    parsed = json.loads(out)
     return parsed["key"] if isinstance(parsed, dict) else parsed
 
 
