@@ -7,6 +7,7 @@ plain files so snapshots are directory copies.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -42,13 +44,17 @@ class Machine:
         self.fleet = fleet
         self.vm = vm
         self.state = fleet.state_root / vm.name
+        # Unix socket paths are limited to ~108 chars; keep sockets in /tmp
+        # keyed by the state root so parallel checkouts don't collide.
+        digest = hashlib.sha256(str(fleet.state_root).encode()).hexdigest()[:8]
+        self.runtime = Path(tempfile.gettempdir()) / f"ksvm-{digest}" / vm.name
 
     disk = property(lambda self: self.state / "disk.qcow2")
     ovmf_vars = property(lambda self: self.state / "OVMF_VARS.fd")
-    serial_sock = property(lambda self: self.state / "serial.sock")
+    serial_sock = property(lambda self: self.runtime / "serial.sock")
     qemu_pidfile = property(lambda self: self.state / "qemu.pid")
     swtpm_dir = property(lambda self: self.state / "swtpm")
-    swtpm_sock = property(lambda self: self.state / "swtpm" / "swtpm.sock")
+    swtpm_sock = property(lambda self: self.runtime / "swtpm.sock")
     swtpm_pidfile = property(lambda self: self.state / "swtpm.pid")
 
     # -- state ---------------------------------------------------------------
@@ -95,6 +101,7 @@ class Machine:
     def _start_swtpm(self) -> None:
         if self._pid(self.swtpm_pidfile):
             return
+        self.runtime.mkdir(parents=True, exist_ok=True)
         self.swtpm_sock.unlink(missing_ok=True)
         subprocess.run(
             [

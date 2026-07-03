@@ -4,8 +4,9 @@
   inputs.keystone.url = "github:keystone-systems/os";
 
   outputs =
-    { keystone, ... }:
+    { self, keystone, ... }:
     keystone.lib.mkFleet {
+      inherit self;
       fleetFile = ./fleet.nix;
       hostsDir = ./hosts;
     };

@@ -40,8 +40,9 @@ let
         exit 1
       fi
 
+      devices=(${concatStringsSep " " luksDevices})
       # PASSWORD env (or interactive prompt) supplies the current passphrase.
-      for device in ${concatStringsSep " " luksDevices}; do
+      for device in "''${devices[@]}"; do
         systemd-cryptenroll "$device" \
           --tpm2-device=auto \
           --tpm2-pcrs=${pcrString} \
