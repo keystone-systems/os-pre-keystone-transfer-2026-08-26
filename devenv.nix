@@ -5,6 +5,7 @@
   packages = with pkgs; [
     qemu
     swtpm
+    vde2
     sshpass
     uv
     ruff

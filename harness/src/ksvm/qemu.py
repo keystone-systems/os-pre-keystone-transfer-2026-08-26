@@ -39,6 +39,35 @@ def firmware_paths() -> tuple[Path, Path]:
     return code, vars_template
 
 
+def fleet_runtime(fleet: Fleet) -> Path:
+    digest = hashlib.sha256(str(fleet.state_root).encode()).hexdigest()[:8]
+    return Path(tempfile.gettempdir()) / f"ksvm-{digest}"
+
+
+def ensure_vde(fleet: Fleet) -> Path:
+    """Fleet LAN hub: a rootless vde_switch on a unix socket.
+
+    QEMU's mcast socket LAN is dropped by host firewalls; vde traffic never
+    leaves unix sockets.
+    """
+    runtime = fleet_runtime(fleet)
+    runtime.mkdir(parents=True, exist_ok=True)
+    sock = runtime / "vde.ctl"
+    pidfile = runtime / "vde.pid"
+    try:
+        pid = int(pidfile.read_text().strip())
+        if Path(f"/proc/{pid}").exists():
+            return sock
+    except (FileNotFoundError, ValueError):
+        pass
+    subprocess.run(
+        ["vde_switch", "--sock", str(sock), "--daemon", "--pidfile", str(pidfile)],
+        check=True,
+    )
+    log(f"fleet LAN switch started ({sock})")
+    return sock
+
+
 class Machine:
     def __init__(self, fleet: Fleet, vm: VM):
         self.fleet = fleet
@@ -171,9 +200,9 @@ class Machine:
             f"user,id=n1,hostfwd=tcp:127.0.0.1:{vm.ssh_port}-:22",
             "-device",
             f"virtio-net-pci,netdev=n1,mac={vm.user_mac}",
-            # eth1: shared multicast fleet LAN.
+            # eth1: shared fleet LAN via vde_switch.
             "-netdev",
-            f"socket,id=n2,mcast={self.fleet.mcast}",
+            f"vde,id=n2,sock={ensure_vde(self.fleet)}",
             "-device",
             f"virtio-net-pci,netdev=n2,mac={vm.lan_mac}",
             # Serial console on a unix socket for LUKS passphrase expect.
