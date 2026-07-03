@@ -16,6 +16,7 @@ Install sequence per VM (fully automated):
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import socket
@@ -167,13 +168,14 @@ def install(fleet: Fleet, vm: VM, iso: Path, via_iso: bool = False) -> None:
         " cryptsetup close credstore 2>/dev/null;"
         " timeout 30 zpool export -a 2>/dev/null;"
         " if zpool list -H 2>/dev/null | grep -q .; then echo EXPORT_FAILED; fi;"
-        " sync;"
-        " nohup sh -c 'sleep 1; poweroff' >/dev/null 2>&1 &",
+        " sync",
         check=False,
         timeout=120,
     )
     if "EXPORT_FAILED" in result.stdout:
         raise SystemExit(f"{vm.name}: zpool export failed; first boot would not import the pool")
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        sshutil.run(fleet, vm, "poweroff", check=False, timeout=30)
     machine.wait_poweroff()
 
     # Boot A: Secure Boot still in setup mode; unlock with default password.
