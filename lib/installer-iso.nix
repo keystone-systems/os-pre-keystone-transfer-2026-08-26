@@ -74,8 +74,10 @@ let
       nixos-install --system "$system" --no-root-passwd --no-channel-copy
 
       # Unexported pools keep the installer's hostid and refuse to import on
-      # the installed system's first boot.
+      # the installed system's first boot. The credstore mapping holds the
+      # zvol open and would block the export.
       umount -R /mnt 2>/dev/null || true
+      cryptsetup close credstore 2>/dev/null || true
       zpool export -a 2>/dev/null || true
 
       cat <<'EOF'

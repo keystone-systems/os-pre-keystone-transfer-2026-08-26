@@ -157,11 +157,23 @@ def install(fleet: Fleet, vm: VM, iso: Path, via_iso: bool = False) -> None:
 
     log(f"{vm.name}: install done; powering off and ejecting ISO")
     # Export the pool: an unexported pool keeps the installer's hostid and the
-    # installed system refuses to import it at boot.
-    sshutil.run(
-        fleet, vm, "umount -R /mnt 2>/dev/null; zpool export -a 2>/dev/null; sync; poweroff",
-        check=False, timeout=60,
+    # installed system refuses to import it at boot. The credstore mapping
+    # holds the zvol open and blocks the export, so close it first. Poweroff
+    # runs detached so the ssh session returns.
+    result = sshutil.run(
+        fleet,
+        vm,
+        "umount -R /mnt 2>/dev/null;"
+        " cryptsetup close credstore 2>/dev/null;"
+        " timeout 30 zpool export -a 2>/dev/null;"
+        " if zpool list -H 2>/dev/null | grep -q .; then echo EXPORT_FAILED; fi;"
+        " sync;"
+        " nohup sh -c 'sleep 1; poweroff' >/dev/null 2>&1 &",
+        check=False,
+        timeout=120,
     )
+    if "EXPORT_FAILED" in result.stdout:
+        raise SystemExit(f"{vm.name}: zpool export failed; first boot would not import the pool")
     machine.wait_poweroff()
 
     # Boot A: Secure Boot still in setup mode; unlock with default password.
