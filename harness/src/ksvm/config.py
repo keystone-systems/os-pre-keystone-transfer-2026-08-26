@@ -8,7 +8,6 @@ from pathlib import Path
 import yaml
 
 BASE_SSH_PORT = 22260
-MCAST_LAN = "230.0.0.1:23511"
 LUKS_DEFAULT_PASSWORD = "keystone"
 
 
@@ -39,7 +38,6 @@ class Fleet:
     flake: str
     vms: dict[str, VM]
     root: Path  # repo root (directory containing vms.yaml's parent)
-    mcast: str = MCAST_LAN
     extra: dict = field(default_factory=dict)
 
     @property
@@ -73,7 +71,6 @@ def load(path: Path | None = None) -> Fleet:
         flake=data.get("flake", "."),
         vms=vms,
         root=path.parent.parent if path.parent.name == "harness" else path.parent,
-        mcast=data.get("lan", {}).get("mcast", MCAST_LAN) if data.get("lan") else MCAST_LAN,
     )
 
 
