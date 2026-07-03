@@ -31,15 +31,16 @@ from .qemu import Machine, log
 LUKS_PROMPT = r"nter passphrase for disk"
 
 
-def build_iso(fleet: Fleet) -> Path:
-    log("building installer ISO (nix build .#installer-iso)")
-    out_link = fleet.state_root / ".iso"
+def build_iso(fleet: Fleet, offline: bool = False) -> Path:
+    attr = "installer-iso-offline" if offline else "installer-iso"
+    log(f"building installer ISO (nix build .#{attr})")
+    out_link = fleet.state_root / (".iso-offline" if offline else ".iso")
     fleet.state_root.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
             "nix",
             "build",
-            f"{fleet.flake}#installer-iso",
+            f"{fleet.flake}#{attr}",
             "--out-link",
             str(out_link),
         ],
@@ -135,18 +136,24 @@ def _reboot(fleet: Fleet, vm: VM) -> None:
     time.sleep(5)
 
 
-def install(fleet: Fleet, vm: VM, iso: Path) -> None:
+def install(fleet: Fleet, vm: VM, iso: Path, via_iso: bool = False) -> None:
     machine = Machine(fleet, vm)
-    log(f"{vm.name}: === install starting (host output: {vm.host}) ===")
+    how = "ks install from ISO" if via_iso else "nixos-anywhere"
+    log(f"{vm.name}: === install starting (host output: {vm.host}, via {how}) ===")
     machine.destroy_state()
     machine.start(cdrom=iso)
     sshutil.wait_for_ssh(fleet, vm, timeout=600, label="installer SSH")
 
-    # Secure Boot keys must exist before lanzaboote signs at install time.
-    sshutil.run(fleet, vm, "sbctl create-keys")
-    _nixos_anywhere(fleet, vm, "disko")
-    sshutil.run(fleet, vm, "mkdir -p /mnt/var/lib && cp -a /var/lib/sbctl /mnt/var/lib/")
-    _nixos_anywhere(fleet, vm, "install")
+    if via_iso:
+        # REQ-001.3: the end-user flow — the ISO's own `ks` CLI installs from
+        # the embedded fleet repository (offline manifest, no network).
+        sshutil.run(fleet, vm, f"ks install {vm.host} --yes", capture=False, timeout=1800)
+    else:
+        # Secure Boot keys must exist before lanzaboote signs at install time.
+        sshutil.run(fleet, vm, "sbctl create-keys")
+        _nixos_anywhere(fleet, vm, "disko")
+        sshutil.run(fleet, vm, "mkdir -p /mnt/var/lib && cp -a /var/lib/sbctl /mnt/var/lib/")
+        _nixos_anywhere(fleet, vm, "install")
 
     log(f"{vm.name}: install done; powering off and ejecting ISO")
     sshutil.run(fleet, vm, "sync; poweroff", check=False, timeout=30)

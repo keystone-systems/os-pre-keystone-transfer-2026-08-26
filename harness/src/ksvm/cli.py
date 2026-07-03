@@ -21,6 +21,12 @@ def main() -> None:
     ]:
         p = sub.add_parser(name, help=helptext)
         p.add_argument("vms", nargs="*", help="VM names (default: all)")
+        if name == "install":
+            p.add_argument(
+                "--via-iso",
+                action="store_true",
+                help="install with `ks install` from the offline ISO instead of nixos-anywhere",
+            )
 
     sub.add_parser("status", help="show fleet status")
     sub.add_parser("verify", help="verify security posture and tailnet mesh pings")
@@ -60,9 +66,9 @@ def main() -> None:
                 )
                 print(f"{vm.name:14} {state:8} ssh=127.0.0.1:{vm.ssh_port} flake={vm.host}")
         case "install":
-            iso = flows.build_iso(fleet)
+            iso = flows.build_iso(fleet, offline=args.via_iso)
             for vm in fleet.select(args.vms):
-                flows.install(fleet, vm, iso)
+                flows.install(fleet, vm, iso, via_iso=args.via_iso)
         case "verify":
             flows.verify_fleet(fleet)
         case "ssh":
