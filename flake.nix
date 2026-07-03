@@ -65,5 +65,39 @@
       packages.${system} = devFleet.packages.${system} // {
         standard-iso = pureFleet.packages.${system}.installer-iso;
       };
+
+      checks.${system} =
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          hostNames = [
+            "server"
+            "workstation"
+            "laptop"
+          ];
+          # REQ-001.2 verification: starter host names match their declared
+          # host types.
+          typesMatch = nixpkgs.lib.all (
+            name: devFleet.nixosConfigurations.${name}.config.keystone.hostType == name
+          ) hostNames;
+        in
+        {
+          template-layout = pkgs.runCommand "template-layout-check" { } ''
+            t=${./templates/default}
+            for p in fleet.nix hosts/server hosts/workstation hosts/laptop README.md; do
+              [ -e "$t/$p" ] || { echo "starter template missing $p" >&2; exit 1; }
+            done
+            grep -qi "renam" "$t/README.md" || {
+              echo "template README lacks host rename guidance" >&2; exit 1;
+            }
+            touch $out
+          '';
+          host-types =
+            assert typesMatch;
+            pkgs.runCommand "host-types-check" { } "touch $out";
+          harness-lint = pkgs.runCommand "harness-lint" { } ''
+            ${pkgs.ruff}/bin/ruff check --no-cache ${./harness/src}
+            touch $out
+          '';
+        };
     };
 }
