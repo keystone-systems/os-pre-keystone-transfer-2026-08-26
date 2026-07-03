@@ -227,14 +227,13 @@ def verify_host(fleet: Fleet, vm: VM) -> None:
 
 def _headscale_authkey(fleet: Fleet, server: VM) -> str:
     sshutil.run(fleet, server, "headscale users create fleet", check=False)
-    users = json.loads(sshutil.run(fleet, server, "headscale users list -o json").stdout)
-    user_id = next(u["id"] for u in users if u.get("name") == "fleet")
     out = sshutil.run(
         fleet,
         server,
-        f"headscale preauthkeys create --user {user_id} --reusable --expiration 24h",
+        "headscale preauthkeys create --user fleet --reusable --expiration 24h -o json",
     ).stdout.strip()
-    return out.splitlines()[-1].strip()
+    parsed = json.loads(out.splitlines()[-1])
+    return parsed["key"] if isinstance(parsed, dict) else parsed
 
 
 def verify_fleet(fleet: Fleet) -> None:
