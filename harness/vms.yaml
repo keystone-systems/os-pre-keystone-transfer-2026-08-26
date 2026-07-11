@@ -1,0 +1,11 @@
+# Keystone VM fleet declaration: which flake host output ends up on which VM.
+# All fields except the VM name are optional; `host` defaults to the VM name.
+flake: .
+
+vms:
+  server:
+    memory: 3072
+  workstation:
+    memory: 3072
+  laptop:
+    memory: 2048
