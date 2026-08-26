@@ -46,11 +46,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1785455513,
-        "narHash": "sha256-U9TnaXo8SDPpW1kWQvouTs1FqCGBqBYWNoJWtZ07VME=",
+        "lastModified": 1787341280,
+        "narHash": "sha256-uazDN+nl53aUTGddIFSQaWQiyFY/wsszE+gtA0sMnEE=",
         "owner": "nix-community",
         "repo": "browser-previews",
-        "rev": "69f0e1e740645319fe675f436c4ea5e0a62942ae",
+        "rev": "84811a0ef6ef090db49a8f51e62897d0568815fd",
         "type": "github"
       },
       "original": {
